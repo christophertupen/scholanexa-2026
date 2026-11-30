@@ -26,6 +26,9 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
         'name',
         'email',
         'password',
+        'role',
+        'is_active',
+        'last_login_at',
     ];
 
     /**
@@ -47,8 +50,73 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'is_active' => 'boolean',
             'password' => 'hashed',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(function (User $user): void {
+            if (! $user->role) {
+                return;
+            }
+
+            $roleExists = \Spatie\Permission\Models\Role::query()
+                ->where('name', $user->role)
+                ->where('guard_name', 'web')
+                ->exists();
+
+            if ($roleExists) {
+                $user->syncRoles([$user->role]);
+            }
+        });
+    }
+
+    public function siswa()
+    {
+        return $this->hasOne(Siswa::class, 'user_id');
+    }
+
+    public function guru()
+    {
+        return $this->hasOne(Guru::class, 'user_id');
+    }
+
+    public function orangTua()
+    {
+        return $this->hasOne(OrangTua::class, 'user_id');
+    }
+
+    public function emailOtps()
+    {
+        return $this->hasMany(EmailOtp::class, 'user_id');
+    }
+
+    public function logAktivitas()
+    {
+        return $this->hasMany(LogAktivitas::class, 'user_id');
+    }
+
+    public function pengumpulanTugasDinilai()
+    {
+        return $this->hasMany(PengumpulanTugas::class, 'dinilai_oleh');
+    }
+
+    public function nilaiSemesterRiwayat()
+    {
+        return $this->hasMany(NilaiSemesterRiwayat::class, 'diubah_oleh');
+    }
+
+    public function tagihanDioverride()
+    {
+        return $this->hasMany(Tagihan::class, 'dioverride_oleh');
+    }
+
+    public function siswaOrangTuaVerified()
+    {
+        return $this->hasMany(SiswaOrangTua::class, 'verified_by');
     }
 
     public function getFilamentAvatarUrl(): ?string
@@ -64,6 +132,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return true;
+        return $this->is_active
+            && in_array($this->role, ['admin', 'akademik', 'guru'], true);
     }
 }

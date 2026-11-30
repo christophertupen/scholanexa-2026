@@ -39,17 +39,18 @@ APP_MAINTENANCE_DRIVER=file
 PHP_CLI_SERVER_WORKERS=4
 
 BCRYPT_ROUNDS=12
+HASH_DRIVER=argon2id
 
 LOG_CHANNEL=stack
 LOG_STACK=single
 LOG_DEPRECATIONS_CHANNEL=null
 LOG_LEVEL=debug
 
-DB_CONNECTION=mariadb
+DB_CONNECTION=pgsql
 DB_HOST=db
-DB_PORT=3306
+DB_PORT=5432
 DB_DATABASE="${PROJECT_NAME}"
-DB_USERNAME=root
+DB_USERNAME="${PROJECT_NAME}"
 DB_PASSWORD=p455w0rd
 
 SESSION_DRIVER=database
@@ -115,17 +116,18 @@ APP_MAINTENANCE_DRIVER=file
 PHP_CLI_SERVER_WORKERS=4
 
 BCRYPT_ROUNDS=12
+HASH_DRIVER=argon2id
 
 LOG_CHANNEL=stack
 LOG_STACK=single
 LOG_DEPRECATIONS_CHANNEL=null
 LOG_LEVEL=debug
 
-DB_CONNECTION=mariadb
+DB_CONNECTION=pgsql
 DB_HOST=db
-DB_PORT=3306
+DB_PORT=5432
 DB_DATABASE="${PROJECT_NAME}"
-DB_USERNAME=root
+DB_USERNAME="${PROJECT_NAME}"
 DB_PASSWORD=p455w0rd
 
 SESSION_DRIVER=database
@@ -172,7 +174,7 @@ DB_HOST=$(grep DB_HOST /var/www/html/.env | cut -d '=' -f2)
 DB_PORT=$(grep DB_PORT /var/www/html/.env | cut -d '=' -f2)
 
 DB_HOST=${DB_HOST:-db}
-DB_PORT=${DB_PORT:-3306}
+DB_PORT=${DB_PORT:-5432}
 
 echo "⏳ Waiting for database at $DB_HOST:$DB_PORT..."
 
@@ -220,8 +222,15 @@ php artisan project:init || true
 echo "🔗 Creating storage link..."
 php artisan storage:link || true
 
+# Pastikan seluruh file yang dibuat artisan saat startup tetap dimiliki www-data
+chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
+chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+
 # Step 10: Start cron
 echo "🕒 Starting cron service..."
+if [ -f /etc/cron.d/laravel-scheduler ]; then
+  sed -i 's/^\* \* \* \* \* root /* * * * * www-data /' /etc/cron.d/laravel-scheduler
+fi
 service cron start
 
 # Step 11: Export development variables from .env to shell

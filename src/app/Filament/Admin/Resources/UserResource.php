@@ -10,7 +10,6 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Hash;
 
 class UserResource extends Resource
 {
@@ -31,13 +30,13 @@ class UserResource extends Resource
 
     public static function getGloballySearchableAttributes(): array
     {
-        return ['name', 'email', 'roles.name'];
+        return ['name', 'email', 'role'];
     }
 
     public static function getGlobalSearchResultDetails(Model $record): array
     {
         return [
-            'Role' => $record->roles->pluck('name')->implode(', '),
+            'Role' => $record->role,
             'Email' => $record->email,
         ];
     }
@@ -73,7 +72,6 @@ class UserResource extends Resource
                             ->password()
                             ->confirmed()
                             ->columnSpan(1)
-                            ->dehydrateStateUsing(fn ($state) => Hash::make($state))
                             ->dehydrated(fn ($state) => filled($state))
                             ->required(fn (string $context): bool => $context === 'create'),
                         Forms\Components\TextInput::make('password_confirmation')
@@ -82,15 +80,26 @@ class UserResource extends Resource
                             ->password(),
                     ]),
 
-                Forms\Components\Section::make('Roles')
+                Forms\Components\Section::make('Akses')
                     ->schema([
-                        Forms\Components\Select::make('roles')
+                        Forms\Components\Select::make('role')
                             ->required()
-                            ->multiple()
-                            ->relationship('roles', 'name')
-                            ->label('Roles'),
+                            ->options([
+                                'admin' => 'Admin',
+                                'akademik' => 'Akademik',
+                                'guru' => 'Guru',
+                                'siswa' => 'Siswa',
+                                'orang_tua' => 'Orang Tua',
+                            ])
+                            ->native(false),
+                        Forms\Components\Toggle::make('is_active')
+                            ->label('Aktif')
+                            ->default(true),
+                        Forms\Components\DateTimePicker::make('last_login_at')
+                            ->label('Login Terakhir')
+                            ->disabled(),
                     ])
-                    ->columns(1),
+                    ->columns(2),
 
             ]);
     }
@@ -112,10 +121,16 @@ class UserResource extends Resource
                 Tables\Columns\TextColumn::make('email')
                     ->sortable()
                     ->searchable(),
-                Tables\Columns\TextColumn::make('roles.name')
+                Tables\Columns\TextColumn::make('role')
                     ->badge()
                     ->sortable()
                     ->searchable(),
+                Tables\Columns\IconColumn::make('is_active')
+                    ->boolean()
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('last_login_at')
+                    ->dateTime()
+                    ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->date()
                     ->sortable()

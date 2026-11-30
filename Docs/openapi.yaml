@@ -1,0 +1,615 @@
+openapi: 3.0.3
+info:
+  title: ScholaNexa REST API
+  version: 1.0.0
+  description: |
+    API untuk aplikasi mobile ScholaNexa (siswa, guru, orang tua).
+    Admin dan Akademik/TU memakai panel web Filament, bukan API ini.
+
+    **Konvensi**
+    - Base URL: `/api/v1`. Autentikasi: header `Authorization: Bearer <token>` (Laravel Sanctum).
+    - Sukses: `{ "success": true, "message": "...", "data": ... }`
+    - Gagal: `{ "success": false, "message": "...", "errors": { "field": ["pesan"] } }`
+    - Daftar memakai pagination: `?page=1&per_page=20`; respons menyertakan `meta` (current_page, last_page, total).
+    - Waktu format ISO 8601, zona Asia/Jakarta. Nominal dalam rupiah (integer).
+    - Kode status: 200/201 sukses, 401 belum login, 403 role/kepemilikan salah, 404 tidak ditemukan, 422 validasi gagal, 429 terlalu banyak percobaan.
+    - Otorisasi per role dilakukan di backend (policy), bukan hanya disembunyikan di UI.
+servers:
+  - url: https://scholanexa.test/api/v1
+tags:
+  - {name: Auth, description: "Iterasi 1"}
+  - {name: Profil, description: "Iterasi 1 & 4"}
+  - {name: Jadwal, description: "Iterasi 1"}
+  - {name: Materi, description: "Iterasi 2"}
+  - {name: Tugas, description: "Iterasi 2"}
+  - {name: Nilai, description: "Iterasi 2"}
+  - {name: Pembayaran, description: "Iterasi 3"}
+  - {name: Absensi, description: "Iterasi 4"}
+  - {name: Bank Soal, description: "Iterasi 4"}
+  - {name: Beranda, description: "Iterasi 4"}
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Registrasi siswa atau orang tua (kirim OTP ke email)
+      description: |
+        `nis` wajib terdaftar di data siswa. Untuk role `orang_tua`, `nis` adalah NIS anak dan akun
+        otomatis ditautkan ke siswa (status `active`, atau `pending` bila perlu validasi Akademik).
+        Akun dibuat dengan `is_active=false` sampai OTP terverifikasi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, name, email, password, password_confirmation, nis]
+              properties:
+                role: {type: string, enum: [siswa, orang_tua]}
+                name: {type: string}
+                email: {type: string, format: email}
+                password: {type: string, minLength: 8}
+                password_confirmation: {type: string}
+                nis: {type: string, description: "NIS siswa, atau NIS anak untuk orang tua"}
+      responses:
+        '201': {description: "Akun dibuat, OTP dikirim", content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}}
+        '422': {$ref: '#/components/responses/Validation'}
+  /auth/verify-otp:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verifikasi OTP 6 digit; akun aktif dan token dikembalikan
+      description: OTP berlaku 5 menit, disimpan sebagai hash, ada batas percobaan (lalu 429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: {type: string, format: email}
+                code: {type: string, minLength: 6, maxLength: 6}
+      responses:
+        '200': {$ref: '#/components/responses/AuthOk'}
+        '422': {description: "OTP salah atau kedaluwarsa", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /auth/resend-otp:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Kirim ulang OTP (dibatasi frekuensi)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+      responses:
+        '200': {description: OTP dikirim ulang}
+        '429': {$ref: '#/components/responses/TooMany'}
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Login email + password (semua role mobile)
+      description: Ditolak (403) bila akun belum verifikasi OTP atau dinonaktifkan. Login dicatat di log aktivitas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string}
+                device_name: {type: string, description: "Nama perangkat untuk label token"}
+      responses:
+        '200': {$ref: '#/components/responses/AuthOk'}
+        '401': {description: "Email atau password salah", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '403': {description: "Akun belum terverifikasi / nonaktif", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout dan cabut token saat ini
+      responses:
+        '200': {description: Berhasil keluar}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Minta tautan reset password (iterasi 4)
+      description: Tautan berlaku 24 jam, sekali pakai. Respons selalu sama agar email tidak bisa ditebak.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+      responses:
+        '200': {description: "Jika email terdaftar, tautan dikirim"}
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Atur password baru dengan token dari email (iterasi 4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, token, password, password_confirmation]
+              properties:
+                email: {type: string, format: email}
+                token: {type: string}
+                password: {type: string, minLength: 8}
+                password_confirmation: {type: string}
+      responses:
+        '200': {description: Password diganti}
+        '422': {$ref: '#/components/responses/Validation'}
+  /me:
+    get:
+      tags: [Profil]
+      summary: Profil pengguna login (termasuk data siswa/guru/orang tua)
+      responses:
+        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /me/email:
+    post:
+      tags: [Profil]
+      summary: Minta ganti email (OTP dikirim ke email baru) (iterasi 4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [new_email], properties: {new_email: {type: string, format: email}}}
+      responses:
+        '200': {description: OTP dikirim ke email baru}
+        '422': {$ref: '#/components/responses/Validation'}
+  /me/email/verify:
+    post:
+      tags: [Profil]
+      summary: Verifikasi OTP email baru (iterasi 4)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [code], properties: {code: {type: string}}}
+      responses:
+        '200': {description: Email diperbarui}
+        '422': {description: OTP salah/kedaluwarsa}
+  /anak:
+    get:
+      tags: [Profil]
+      summary: "[Orang tua] Daftar anak yang tertaut (untuk switch profile)"
+      responses:
+        '200': {description: "Daftar {siswa_id, nama, nis, kelas, status_relasi}"}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /jadwal:
+    get:
+      tags: [Jadwal]
+      summary: Jadwal pelajaran (read-only)
+      description: |
+        Siswa: jadwal kelasnya. Guru: jadwal mengajarnya. Orang tua: wajib `siswa_id` anak yang tertaut.
+      parameters:
+        - {name: hari, in: query, schema: {type: string, enum: [senin, selasa, rabu, kamis, jumat, sabtu]}}
+        - {name: siswa_id, in: query, schema: {type: integer}, description: "Khusus orang tua"}
+      responses:
+        '200': {description: "Daftar {id, hari, jam_mulai, jam_selesai, ruang, mata_pelajaran, kelas, guru}"}
+  /guru/kelas:
+    get:
+      tags: [Jadwal]
+      summary: "[Guru] Kelas dan mapel yang diampu"
+      responses:
+        '200': {description: OK}
+  /guru/kelas/{kelas_id}/siswa:
+    get:
+      tags: [Jadwal]
+      summary: "[Guru] Daftar siswa per kelas"
+      parameters: [{$ref: '#/components/parameters/KelasId'}]
+      responses:
+        '200': {description: OK}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /materi:
+    get:
+      tags: [Materi]
+      summary: "Daftar materi (siswa: kelasnya; guru: miliknya)"
+      parameters:
+        - {name: mata_pelajaran_id, in: query, schema: {type: integer}}
+        - {name: kelas_id, in: query, schema: {type: integer}}
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200': {description: OK}
+    post:
+      tags: [Materi]
+      summary: "[Guru] Unggah materi (hanya mapel & kelas yang diampu)"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/MateriInput'}
+      responses:
+        '201': {description: Dibuat}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/Validation'}
+  /materi/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Materi]
+      summary: Detail materi (termasuk URL unduh)
+      responses: {'200': {description: OK}, '404': {$ref: '#/components/responses/NotFound'}}
+    post:
+      tags: [Materi]
+      summary: "[Guru] Ubah materi (kirim `_method=PUT` untuk multipart)"
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/MateriInput'}
+      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
+    delete:
+      tags: [Materi]
+      summary: "[Guru] Hapus materi"
+      responses: {'200': {description: Dihapus}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /tugas:
+    get:
+      tags: [Tugas]
+      summary: "Daftar tugas (siswa: beserta status pengumpulan Belum Dikumpul / Sudah Dikumpul / Terlambat)"
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [belum, dikumpulkan, terlambat]}}
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200': {description: OK}
+    post:
+      tags: [Tugas]
+      summary: "[Guru] Buat tugas"
+      description: "`deadline` tidak boleh lebih awal dari waktu pembuatan. Lampiran opsional."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/TugasInput'}
+      responses:
+        '201': {description: Dibuat}
+        '422': {$ref: '#/components/responses/Validation'}
+  /tugas/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Tugas]
+      summary: Detail tugas
+      responses: {'200': {description: OK}, '404': {$ref: '#/components/responses/NotFound'}}
+    post:
+      tags: [Tugas]
+      summary: "[Guru] Ubah tugas (kirim `_method=PUT`); bisa memperpanjang deadline"
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/TugasInput'}
+      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
+    delete:
+      tags: [Tugas]
+      summary: "[Guru] Hapus tugas"
+      responses: {'200': {description: Dihapus}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /tugas/{id}/pengumpulan:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      tags: [Tugas]
+      summary: "[Siswa] Unggah / unggah ulang jawaban"
+      description: "Maks 10 MB; format PDF, DOCX, JPG, PNG, ZIP. Ditolak (422) bila lewat deadline. Unggah ulang menimpa file sebelumnya selama belum deadline."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201': {description: Tersimpan}
+        '422': {description: "File terlalu besar, format salah, atau melewati deadline"}
+    get:
+      tags: [Tugas]
+      summary: "[Guru] Daftar siswa yang sudah/belum mengumpulkan (hanya kelas yang diampu)"
+      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /pengumpulan/{id}/nilai:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      tags: [Tugas]
+      summary: "[Guru] Beri nilai dan catatan untuk jawaban siswa"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nilai]
+              properties:
+                nilai: {type: number, minimum: 0, maximum: 100}
+                catatan_guru: {type: string}
+      responses: {'200': {description: Tersimpan}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /pengumpulan/{id}/unduh:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Tugas]
+      summary: "[Guru] Unduh file jawaban siswa"
+      responses:
+        '200': {description: File, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /nilai-semester:
+    get:
+      tags: [Nilai]
+      summary: Nilai semester, catatan guru, status lulus
+      description: "Siswa: miliknya. Orang tua: wajib `siswa_id` anak tertaut. Guru: mapel & kelas yang diampu (filter `kelas_id`)."
+      parameters:
+        - {name: siswa_id, in: query, schema: {type: integer}}
+        - {name: kelas_id, in: query, schema: {type: integer}}
+        - {name: tahun_ajaran_id, in: query, schema: {type: integer}}
+        - {name: semester, in: query, schema: {type: string, enum: [ganjil, genap]}}
+      responses:
+        '200': {description: OK}
+    post:
+      tags: [Nilai]
+      summary: "[Guru] Input nilai semester"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NilaiInput'}
+      responses:
+        '201': {description: Tersimpan}
+        '409': {description: "Nilai untuk siswa/mapel/semester ini sudah ada, gunakan PUT"}
+        '422': {$ref: '#/components/responses/Validation'}
+  /nilai-semester/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      tags: [Nilai]
+      summary: "[Guru] Ubah nilai (perubahan dicatat di riwayat: siapa, kapan, sebelum/sesudah)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NilaiInput'}
+      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /nilai-semester/{id}/riwayat:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Nilai]
+      summary: Riwayat perubahan nilai
+      responses: {'200': {description: "Daftar {aksi, perubahan, diubah_oleh, created_at}"}}
+  /tagihan:
+    get:
+      tags: [Pembayaran]
+      summary: "[Orang tua] Daftar tagihan anak"
+      parameters:
+        - {name: siswa_id, in: query, required: true, schema: {type: integer}}
+        - {name: status, in: query, schema: {type: string, enum: [belum, lunas]}}
+      responses:
+        '200': {description: "Daftar {id, jenis, periode, nominal, jatuh_tempo, status}"}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /tagihan/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Pembayaran]
+      summary: "[Orang tua] Detail tagihan"
+      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /tagihan/{id}/bayar:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      tags: [Pembayaran]
+      summary: "[Orang tua] Mulai pembayaran (buat transaksi Midtrans Snap)"
+      description: |
+        Backend membuat `order_id` unik dan transaksi Snap. Aplikasi membuka `redirect_url` di WebView.
+        Status tagihan **tidak** berubah dari aplikasi; hanya webhook Midtrans yang valid yang
+        mengubahnya menjadi `lunas`. Setelah WebView ditutup, aplikasi memuat ulang `GET /tagihan/{id}`.
+      responses:
+        '201':
+          description: Transaksi dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      order_id: {type: string}
+                      snap_token: {type: string}
+                      redirect_url: {type: string, format: uri}
+        '409': {description: "Tagihan sudah lunas"}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /pembayaran/riwayat:
+    get:
+      tags: [Pembayaran]
+      summary: "[Orang tua] Riwayat pembayaran anak"
+      parameters:
+        - {name: siswa_id, in: query, required: true, schema: {type: integer}}
+      responses: {'200': {description: OK}}
+  /webhooks/midtrans:
+    post:
+      tags: [Pembayaran]
+      security: []
+      summary: Notifikasi pembayaran dari Midtrans (bukan untuk dipanggil aplikasi)
+      description: |
+        Wajib memverifikasi `signature_key` = SHA512(order_id + status_code + gross_amount + ServerKey).
+        Respons 200 untuk notifikasi valid (idempoten: notifikasi berulang tidak mengubah hasil),
+        403 bila signature salah. `settlement`/`capture` aman => tagihan `lunas`, `paid_at` diisi.
+        Seluruh payload disimpan di `midtrans_response`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                order_id: {type: string}
+                transaction_id: {type: string}
+                transaction_status: {type: string, enum: [capture, settlement, pending, deny, cancel, expire, failure]}
+                fraud_status: {type: string}
+                payment_type: {type: string}
+                status_code: {type: string}
+                gross_amount: {type: string}
+                signature_key: {type: string}
+      responses:
+        '200': {description: Diproses}
+        '403': {description: Signature tidak valid}
+  /absensi:
+    get:
+      tags: [Absensi]
+      summary: "Rekap absensi per mata pelajaran (siswa: miliknya; orang tua: `siswa_id` anak)"
+      parameters:
+        - {name: siswa_id, in: query, schema: {type: integer}}
+        - {name: mata_pelajaran_id, in: query, schema: {type: integer}}
+        - {name: bulan, in: query, schema: {type: string, example: "2026-12"}}
+      responses: {'200': {description: "Rekap {hadir, sakit, izin, alpa} + daftar tanggal"}}
+    post:
+      tags: [Absensi]
+      summary: "[Guru] Input absensi satu sesi untuk banyak siswa (kelas & mapel yang diampu)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jadwal_id, tanggal, data]
+              properties:
+                jadwal_id: {type: integer}
+                tanggal: {type: string, format: date}
+                data:
+                  type: array
+                  items:
+                    type: object
+                    required: [siswa_id, status_kehadiran]
+                    properties:
+                      siswa_id: {type: integer}
+                      status_kehadiran: {type: string, enum: [hadir, sakit, izin, alpa]}
+                      keterangan: {type: string}
+      responses: {'201': {description: Tersimpan}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /bank-soal:
+    get:
+      tags: [Bank Soal]
+      summary: "[Siswa kelas 12 / Guru] Daftar bank soal"
+      description: "Siswa kelas 10 dan 11 mendapat 403."
+      parameters: [{name: mata_pelajaran_id, in: query, schema: {type: integer}}]
+      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
+    post:
+      tags: [Bank Soal]
+      summary: "[Guru] Unggah soal (PDF)"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [mata_pelajaran_id, judul, deskripsi, file]
+              properties:
+                mata_pelajaran_id: {type: integer}
+                judul: {type: string}
+                deskripsi: {type: string}
+                file: {type: string, format: binary}
+      responses: {'201': {description: Dibuat}}
+  /bank-soal/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      tags: [Bank Soal]
+      summary: "[Guru] Hapus soal (ubah: POST dengan `_method=PUT`)"
+      responses: {'200': {description: Dihapus}}
+  /bank-soal/{id}/unduh:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Bank Soal]
+      summary: "[Siswa kelas 12] Unduh file soal"
+      responses: {'200': {description: File}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /beranda:
+    get:
+      tags: [Beranda]
+      summary: Ringkasan beranda sesuai role (iterasi 4)
+      description: "Siswa: jadwal hari ini, tugas terdekat, ringkasan nilai & absensi. Guru: jadwal hari ini, kelas diampu, tugas aktif. Orang tua: (param `siswa_id`) ringkasan nilai, absensi, tagihan."
+      parameters: [{name: siswa_id, in: query, schema: {type: integer}}]
+      responses: {'200': {description: OK}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: integer}}
+    KelasId: {name: kelas_id, in: path, required: true, schema: {type: integer}}
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, default: 1}
+  responses:
+    AuthOk:
+      description: Berhasil, token dikembalikan
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: {type: boolean}
+              message: {type: string}
+              data:
+                type: object
+                properties:
+                  token: {type: string}
+                  user: {$ref: '#/components/schemas/User'}
+    Unauthorized: {description: Belum login / token tidak valid, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Forbidden: {description: Role atau kepemilikan data tidak sesuai, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    NotFound: {description: Data tidak ditemukan, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    Validation: {description: Validasi gagal, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+    TooMany: {description: Terlalu banyak percobaan, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        success: {type: boolean}
+        message: {type: string}
+        data: {}
+    Error:
+      type: object
+      properties:
+        success: {type: boolean, example: false}
+        message: {type: string}
+        errors:
+          type: object
+          additionalProperties: {type: array, items: {type: string}}
+    User:
+      type: object
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        email: {type: string}
+        role: {type: string, enum: [guru, siswa, orang_tua]}
+        profil: {type: object, description: "Data siswa/guru/orang tua sesuai role"}
+    MateriInput:
+      type: object
+      required: [mata_pelajaran_id, kelas_id, judul]
+      properties:
+        mata_pelajaran_id: {type: integer}
+        kelas_id: {type: integer}
+        judul: {type: string}
+        deskripsi: {type: string}
+        file: {type: string, format: binary, description: "Maks 10 MB; PDF, DOCX, JPG, PNG, ZIP"}
+    TugasInput:
+      type: object
+      required: [mata_pelajaran_id, kelas_id, judul, deadline]
+      properties:
+        mata_pelajaran_id: {type: integer}
+        kelas_id: {type: integer}
+        judul: {type: string}
+        deskripsi: {type: string}
+        deadline: {type: string, format: date-time}
+        file: {type: string, format: binary}
+    NilaiInput:
+      type: object
+      required: [siswa_id, mata_pelajaran_id, kelas_id, tahun_ajaran_id, semester, nilai]
+      properties:
+        siswa_id: {type: integer}
+        mata_pelajaran_id: {type: integer}
+        kelas_id: {type: integer}
+        tahun_ajaran_id: {type: integer}
+        semester: {type: string, enum: [ganjil, genap]}
+        nilai: {type: number, minimum: 0, maximum: 100}
+        catatan_guru: {type: string}
+        status_lulus: {type: string, enum: [lulus, tidak_lulus]}

@@ -29,6 +29,7 @@ class ProjectUpdate extends Command
         $this->call('shield:generate', [
             '--all' => true,
             '--panel' => 'admin',
+            '--ignore-existing-policies' => true,
         ]);
         $this->call('filament:optimize-clear');
         $this->call('optimize:clear');
