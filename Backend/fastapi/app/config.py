@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     mail_from_name: str = "ScholaNexa"
 
     otp_secret: str | None = None
+    upload_dir: str = "storage/uploads"
 
     @property
     def otp_signing_secret(self) -> str:

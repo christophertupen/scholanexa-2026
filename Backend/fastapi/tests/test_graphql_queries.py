@@ -340,6 +340,7 @@ async def build_scenario(session_factory) -> SimpleNamespace:
     await add_guru_mapel(session_factory, guru_a, mapel_1)
 
     return SimpleNamespace(
+        ta=ta,
         kelas_a=kelas_a,
         kelas_b=kelas_b,
         mapel_1=mapel_1,

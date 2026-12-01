@@ -41,7 +41,7 @@ class ProfilSiswaType:
     siswa_id: int
     nis: str
     nama: str
-    kelas: KelasType
+    kelas: KelasType | None
     jadwal: list[JadwalType]
     orang_tua: list[OrangTuaType]
     alamat: str | None

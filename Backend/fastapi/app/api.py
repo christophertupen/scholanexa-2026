@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from .activity import log_activity
 from .database import get_db
-from .errors import ApiError, not_found, validation_error
+from .errors import ApiError, forbidden, not_found, validation_error
 from .models import (
     Absensi,
     BankSoal,
@@ -69,15 +69,20 @@ from .serializers import (
     serialize_tugas,
     serialize_user,
 )
+from .uploads import simpan_upload
 from .utils import now_local
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 
+# Role dicek per endpoint agar siswa/orang tua hanya membuka data miliknya.
+ACADEMIC_READ_ROLES = ("admin", "akademik", "guru", "siswa")
+ACADEMIC_WRITE_ROLES = ("admin", "akademik", "guru")
+FINANCE_READ_ROLES = ("admin", "akademik", "orang_tua")
+FINANCE_WRITE_ROLES = ("admin", "akademik")
+
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
-academic_router = APIRouter(
-    dependencies=[Depends(require_roles("admin", "akademik", "guru"))]
-)
-finance_router = APIRouter(dependencies=[Depends(require_roles("admin", "akademik"))])
+academic_router = APIRouter()
+finance_router = APIRouter()
 
 MATERI_OPTIONS = (
     selectinload(Materi.guru),
@@ -201,6 +206,49 @@ def _json_value(value: Any) -> Any:
 
 def _now_epoch() -> int:
     return int(datetime.now(timezone.utc).timestamp())
+
+
+async def _siswa_milik_user(db: AsyncSession, user: User) -> Siswa:
+    row = await db.scalar(
+        select(Siswa).where(Siswa.user_id == user.id).limit(1)
+    )
+
+    if row is None:
+        raise forbidden()
+
+    return row
+
+
+async def _orang_tua_milik_user(db: AsyncSession, user: User) -> OrangTua:
+    row = await db.scalar(
+        select(OrangTua).where(OrangTua.user_id == user.id).limit(1)
+    )
+
+    if row is None:
+        raise forbidden()
+
+    return row
+
+
+async def _anak_tertaut(db: AsyncSession, orang_tua_id: int) -> list[int]:
+    rows = (
+        (
+            await db.execute(
+                select(SiswaOrangTua.siswa_id).where(
+                    SiswaOrangTua.orang_tua_id == orang_tua_id,
+                    SiswaOrangTua.status == "active",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return list(rows)
+
+
+def _kosongkan(stmt: Any, model: Any) -> Any:
+    """Filter mustahil agar query mengembalikan daftar kosong tanpa error."""
+    return stmt.where(model.id < 0)
 
 
 # ---------------------------------------------------------------------------
@@ -429,16 +477,28 @@ async def logout(auth: CurrentAuth, db: DbSession, request: Request) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@academic_router.get("/materi")
+@academic_router.get(
+    "/materi", dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))]
+)
 async def materi_index(
     request: Request,
     db: DbSession,
+    user: CurrentUser,
     kelas_id: int | None = None,
     mata_pelajaran_id: int | None = None,
 ) -> dict:
     stmt = select(Materi).options(*MATERI_OPTIONS).order_by(Materi.created_at.desc())
 
-    if kelas_id is not None:
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa.kelas_id is None:
+            return await paginate(
+                db, _kosongkan(stmt, Materi), request, 20, serialize_materi
+            )
+
+        stmt = stmt.where(Materi.kelas_id == siswa.kelas_id)
+    elif kelas_id is not None:
         stmt = stmt.where(Materi.kelas_id == kelas_id)
 
     if mata_pelajaran_id is not None:
@@ -447,7 +507,11 @@ async def materi_index(
     return await paginate(db, stmt, request, 20, serialize_materi)
 
 
-@academic_router.post("/materi", status_code=201)
+@academic_router.post(
+    "/materi",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def materi_store(payload: MateriIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Guru, data.get("guru_id"), "guru_id")
@@ -463,15 +527,30 @@ async def materi_store(payload: MateriIn, db: DbSession) -> dict:
     return serialize_materi(await _fetch(db, Materi, row.id, MATERI_OPTIONS, "Materi"))
 
 
-@academic_router.get("/materi/{materi_id}")
-async def materi_show(materi_id: int, db: DbSession) -> dict:
-    return serialize_materi(
-        await _fetch(db, Materi, materi_id, MATERI_OPTIONS, "Materi")
-    )
+@academic_router.get(
+    "/materi/{materi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def materi_show(materi_id: int, db: DbSession, user: CurrentUser) -> dict:
+    row = await _fetch(db, Materi, materi_id, MATERI_OPTIONS, "Materi")
+
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa.kelas_id is None or row.kelas_id != siswa.kelas_id:
+            raise forbidden()
+
+    return serialize_materi(row)
 
 
-@academic_router.put("/materi/{materi_id}")
-@academic_router.patch("/materi/{materi_id}")
+@academic_router.put(
+    "/materi/{materi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/materi/{materi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def materi_update(materi_id: int, payload: MateriIn, db: DbSession) -> dict:
     row = await _fetch(db, Materi, materi_id, MATERI_OPTIONS, "Materi")
     data = payload.model_dump(exclude_unset=True)
@@ -490,7 +569,10 @@ async def materi_update(materi_id: int, payload: MateriIn, db: DbSession) -> dic
     return serialize_materi(await _fetch(db, Materi, row.id, MATERI_OPTIONS, "Materi"))
 
 
-@academic_router.delete("/materi/{materi_id}")
+@academic_router.delete(
+    "/materi/{materi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def materi_destroy(materi_id: int, db: DbSession) -> dict:
     row = await _fetch(db, Materi, materi_id, MATERI_OPTIONS, "Materi")
     await db.delete(row)
@@ -499,24 +581,65 @@ async def materi_destroy(materi_id: int, db: DbSession) -> dict:
     return {"message": "Materi dihapus."}
 
 
+@academic_router.post(
+    "/materi/{materi_id}/upload",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+async def materi_upload(
+    materi_id: int, db: DbSession, file: UploadFile = File(...)
+) -> dict:
+    """Unggah berkas materi dan perbarui `file_path`/`file_name`."""
+    row = await _fetch(db, Materi, materi_id, MATERI_OPTIONS, "Materi")
+    file_path, file_name = await simpan_upload(file, "materi")
+    row.file_path = file_path
+    row.file_name = file_name
+    row.updated_at = now_local()
+    await _commit(db)
+
+    return serialize_materi(
+        await _fetch(db, Materi, row.id, MATERI_OPTIONS, "Materi")
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tugas
 # ---------------------------------------------------------------------------
 
 
-@academic_router.get("/tugas")
+@academic_router.get(
+    "/tugas", dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))]
+)
 async def tugas_index(
-    request: Request, db: DbSession, kelas_id: int | None = None
+    request: Request,
+    db: DbSession,
+    user: CurrentUser,
+    kelas_id: int | None = None,
 ) -> dict:
     stmt = select(Tugas).options(*TUGAS_OPTIONS).order_by(Tugas.created_at.desc())
 
-    if kelas_id is not None:
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa.kelas_id is None:
+            return await paginate(
+                db, _kosongkan(stmt, Tugas), request, 20, serialize_tugas
+            )
+
+        if kelas_id is not None and kelas_id != siswa.kelas_id:
+            raise forbidden()
+
+        stmt = stmt.where(Tugas.kelas_id == siswa.kelas_id)
+    elif kelas_id is not None:
         stmt = stmt.where(Tugas.kelas_id == kelas_id)
 
     return await paginate(db, stmt, request, 20, serialize_tugas)
 
 
-@academic_router.post("/tugas", status_code=201)
+@academic_router.post(
+    "/tugas",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def tugas_store(payload: TugasIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Guru, data.get("guru_id"), "guru_id")
@@ -532,15 +655,30 @@ async def tugas_store(payload: TugasIn, db: DbSession) -> dict:
     return serialize_tugas(await _fetch(db, Tugas, row.id, TUGAS_OPTIONS, "Tugas"))
 
 
-@academic_router.get("/tugas/{tugas_id}")
-async def tugas_show(tugas_id: int, db: DbSession) -> dict:
+@academic_router.get(
+    "/tugas/{tugas_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def tugas_show(tugas_id: int, db: DbSession, user: CurrentUser) -> dict:
     row = await _fetch(db, Tugas, tugas_id, TUGAS_SHOW_OPTIONS, "Tugas")
+
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa.kelas_id is None or row.kelas_id != siswa.kelas_id:
+            raise forbidden()
 
     return serialize_tugas(row, with_pengumpulan=True)
 
 
-@academic_router.put("/tugas/{tugas_id}")
-@academic_router.patch("/tugas/{tugas_id}")
+@academic_router.put(
+    "/tugas/{tugas_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/tugas/{tugas_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def tugas_update(tugas_id: int, payload: TugasIn, db: DbSession) -> dict:
     row = await _fetch(db, Tugas, tugas_id, TUGAS_OPTIONS, "Tugas")
     data = payload.model_dump(exclude_unset=True)
@@ -559,7 +697,10 @@ async def tugas_update(tugas_id: int, payload: TugasIn, db: DbSession) -> dict:
     return serialize_tugas(await _fetch(db, Tugas, row.id, TUGAS_OPTIONS, "Tugas"))
 
 
-@academic_router.delete("/tugas/{tugas_id}")
+@academic_router.delete(
+    "/tugas/{tugas_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def tugas_destroy(tugas_id: int, db: DbSession) -> dict:
     row = await _fetch(db, Tugas, tugas_id, TUGAS_OPTIONS, "Tugas")
     await db.delete(row)
@@ -568,15 +709,39 @@ async def tugas_destroy(tugas_id: int, db: DbSession) -> dict:
     return {"message": "Tugas dihapus."}
 
 
+@academic_router.post(
+    "/tugas/{tugas_id}/upload",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+async def tugas_upload(
+    tugas_id: int, db: DbSession, file: UploadFile = File(...)
+) -> dict:
+    """Unggah berkas lampiran tugas dan perbarui `file_path`/`file_name`."""
+    row = await _fetch(db, Tugas, tugas_id, TUGAS_OPTIONS, "Tugas")
+    file_path, file_name = await simpan_upload(file, "tugas")
+    row.file_path = file_path
+    row.file_name = file_name
+    row.updated_at = now_local()
+    await _commit(db)
+
+    return serialize_tugas(
+        await _fetch(db, Tugas, row.id, TUGAS_OPTIONS, "Tugas")
+    )
+
+
 # ---------------------------------------------------------------------------
 # Pengumpulan tugas
 # ---------------------------------------------------------------------------
 
 
-@academic_router.get("/pengumpulan-tugas")
+@academic_router.get(
+    "/pengumpulan-tugas",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
 async def pengumpulan_index(
     request: Request,
     db: DbSession,
+    user: CurrentUser,
     tugas_id: int | None = None,
     siswa_id: int | None = None,
 ) -> dict:
@@ -589,18 +754,53 @@ async def pengumpulan_index(
     if tugas_id is not None:
         stmt = stmt.where(PengumpulanTugas.tugas_id == tugas_id)
 
-    if siswa_id is not None:
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa_id is not None and siswa_id != siswa.id:
+            raise forbidden()
+
+        stmt = stmt.where(PengumpulanTugas.siswa_id == siswa.id)
+    elif siswa_id is not None:
         stmt = stmt.where(PengumpulanTugas.siswa_id == siswa_id)
 
     return await paginate(db, stmt, request, 20, serialize_pengumpulan)
 
 
-@academic_router.post("/pengumpulan-tugas")
-async def pengumpulan_store(payload: PengumpulanTugasIn, db: DbSession) -> dict:
+@academic_router.post(
+    "/pengumpulan-tugas",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def pengumpulan_store(
+    payload: PengumpulanTugasIn, db: DbSession, user: CurrentUser
+) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Tugas, data.get("tugas_id"), "tugas_id")
     await _assert_exists(db, Siswa, data.get("siswa_id"), "siswa_id")
     await _assert_exists(db, User, data.get("dinilai_oleh"), "dinilai_oleh")
+
+    tugas = await db.get(Tugas, data["tugas_id"])
+    assert tugas is not None
+
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if data["siswa_id"] != siswa.id:
+            raise forbidden()
+
+        if siswa.kelas_id is None or tugas.kelas_id != siswa.kelas_id:
+            raise forbidden()
+
+        # Siswa tidak boleh menilai dirinya sendiri; nilai hanya dari guru.
+        data["siswa_id"] = siswa.id
+        data["waktu_kumpul"] = now_local()
+        data["status"] = (
+            "terlambat" if now_local() > tugas.deadline else "dikumpulkan"
+        )
+        data.pop("nilai", None)
+        data.pop("catatan_guru", None)
+        data.pop("dinilai_oleh", None)
+        data.pop("dinilai_at", None)
 
     if data.get("nilai") is not None:
         data["nilai"] = Decimal(str(data["nilai"]))
@@ -618,6 +818,9 @@ async def pengumpulan_store(payload: PengumpulanTugasIn, db: DbSession) -> dict:
         )
         db.add(row)
     else:
+        if user.role == "siswa" and row.status == "dinilai":
+            raise forbidden()
+
         for key, value in data.items():
             setattr(row, key, value)
         row.updated_at = now_local()
@@ -627,21 +830,38 @@ async def pengumpulan_store(payload: PengumpulanTugasIn, db: DbSession) -> dict:
     return {"message": "Pengumpulan tugas disimpan."}
 
 
-@academic_router.get("/pengumpulan-tugas/{pengumpulan_id}")
-async def pengumpulan_show(pengumpulan_id: int, db: DbSession) -> dict:
-    return serialize_pengumpulan(
-        await _fetch(
-            db,
-            PengumpulanTugas,
-            pengumpulan_id,
-            PENGUMPULAN_OPTIONS,
-            "Pengumpulan tugas",
-        )
+@academic_router.get(
+    "/pengumpulan-tugas/{pengumpulan_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def pengumpulan_show(
+    pengumpulan_id: int, db: DbSession, user: CurrentUser
+) -> dict:
+    row = await _fetch(
+        db,
+        PengumpulanTugas,
+        pengumpulan_id,
+        PENGUMPULAN_OPTIONS,
+        "Pengumpulan tugas",
     )
 
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
 
-@academic_router.put("/pengumpulan-tugas/{pengumpulan_id}")
-@academic_router.patch("/pengumpulan-tugas/{pengumpulan_id}")
+        if row.siswa_id != siswa.id:
+            raise forbidden()
+
+    return serialize_pengumpulan(row)
+
+
+@academic_router.put(
+    "/pengumpulan-tugas/{pengumpulan_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/pengumpulan-tugas/{pengumpulan_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def pengumpulan_update(
     pengumpulan_id: int, payload: PengumpulanTugasIn, db: DbSession
 ) -> dict:
@@ -677,7 +897,10 @@ async def pengumpulan_update(
     )
 
 
-@academic_router.delete("/pengumpulan-tugas/{pengumpulan_id}")
+@academic_router.delete(
+    "/pengumpulan-tugas/{pengumpulan_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def pengumpulan_destroy(pengumpulan_id: int, db: DbSession) -> dict:
     row = await _fetch(
         db, PengumpulanTugas, pengumpulan_id, PENGUMPULAN_OPTIONS, "Pengumpulan tugas"
@@ -688,12 +911,69 @@ async def pengumpulan_destroy(pengumpulan_id: int, db: DbSession) -> dict:
     return {"message": "Pengumpulan tugas dihapus."}
 
 
+@academic_router.post(
+    "/pengumpulan-tugas/{pengumpulan_id}/upload",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def pengumpulan_upload(
+    pengumpulan_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    file: UploadFile = File(...),
+) -> dict:
+    """Unggah berkas jawaban dan perbarui `file_jawaban`/`file_name`."""
+    row = await _fetch(
+        db,
+        PengumpulanTugas,
+        pengumpulan_id,
+        PENGUMPULAN_OPTIONS,
+        "Pengumpulan tugas",
+    )
+
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if row.siswa_id != siswa.id:
+            raise forbidden()
+
+        if row.status == "dinilai":
+            raise forbidden()
+
+        tugas = await db.get(Tugas, row.tugas_id)
+
+        if tugas is None:
+            raise not_found("Tugas")
+
+        row.status = (
+            "terlambat" if now_local() > tugas.deadline else "dikumpulkan"
+        )
+        row.waktu_kumpul = now_local()
+
+    file_path, file_name = await simpan_upload(file, "jawaban")
+    row.file_jawaban = file_path
+    row.file_name = file_name
+    row.updated_at = now_local()
+    await _commit(db)
+
+    return serialize_pengumpulan(
+        await _fetch(
+            db,
+            PengumpulanTugas,
+            row.id,
+            PENGUMPULAN_OPTIONS,
+            "Pengumpulan tugas",
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # Bank soal
 # ---------------------------------------------------------------------------
 
 
-@academic_router.get("/bank-soal")
+@academic_router.get(
+    "/bank-soal", dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))]
+)
 async def bank_soal_index(
     request: Request, db: DbSession, mata_pelajaran_id: int | None = None
 ) -> dict:
@@ -709,7 +989,11 @@ async def bank_soal_index(
     return await paginate(db, stmt, request, 20, serialize_bank_soal)
 
 
-@academic_router.post("/bank-soal", status_code=201)
+@academic_router.post(
+    "/bank-soal",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def bank_soal_store(payload: BankSoalIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Guru, data.get("guru_id"), "guru_id")
@@ -726,15 +1010,24 @@ async def bank_soal_store(payload: BankSoalIn, db: DbSession) -> dict:
     )
 
 
-@academic_router.get("/bank-soal/{bank_soal_id}")
+@academic_router.get(
+    "/bank-soal/{bank_soal_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def bank_soal_show(bank_soal_id: int, db: DbSession) -> dict:
     return serialize_bank_soal(
         await _fetch(db, BankSoal, bank_soal_id, BANK_SOAL_OPTIONS, "Bank soal")
     )
 
 
-@academic_router.put("/bank-soal/{bank_soal_id}")
-@academic_router.patch("/bank-soal/{bank_soal_id}")
+@academic_router.put(
+    "/bank-soal/{bank_soal_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/bank-soal/{bank_soal_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def bank_soal_update(
     bank_soal_id: int, payload: BankSoalIn, db: DbSession
 ) -> dict:
@@ -756,7 +1049,10 @@ async def bank_soal_update(
     )
 
 
-@academic_router.delete("/bank-soal/{bank_soal_id}")
+@academic_router.delete(
+    "/bank-soal/{bank_soal_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def bank_soal_destroy(bank_soal_id: int, db: DbSession) -> dict:
     row = await _fetch(db, BankSoal, bank_soal_id, BANK_SOAL_OPTIONS, "Bank soal")
     await db.delete(row)
@@ -770,10 +1066,14 @@ async def bank_soal_destroy(bank_soal_id: int, db: DbSession) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@academic_router.get("/nilai-semester")
+@academic_router.get(
+    "/nilai-semester",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
 async def nilai_index(
     request: Request,
     db: DbSession,
+    user: CurrentUser,
     siswa_id: int | None = None,
     tahun_ajaran_id: int | None = None,
 ) -> dict:
@@ -783,7 +1083,14 @@ async def nilai_index(
         .order_by(NilaiSemester.created_at.desc())
     )
 
-    if siswa_id is not None:
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa_id is not None and siswa_id != siswa.id:
+            raise forbidden()
+
+        stmt = stmt.where(NilaiSemester.siswa_id == siswa.id)
+    elif siswa_id is not None:
         stmt = stmt.where(NilaiSemester.siswa_id == siswa_id)
 
     if tahun_ajaran_id is not None:
@@ -794,7 +1101,11 @@ async def nilai_index(
     )
 
 
-@academic_router.post("/nilai-semester", status_code=201)
+@academic_router.post(
+    "/nilai-semester",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def nilai_store(
     payload: NilaiSemesterIn, db: DbSession, actor: CurrentUser
 ) -> dict:
@@ -833,17 +1144,32 @@ async def nilai_store(
     )
 
 
-@academic_router.get("/nilai-semester/{nilai_id}")
-async def nilai_show(nilai_id: int, db: DbSession) -> dict:
-    return serialize_nilai(
-        await _fetch(
-            db, NilaiSemester, nilai_id, NILAI_SHOW_OPTIONS, "Nilai semester"
-        )
+@academic_router.get(
+    "/nilai-semester/{nilai_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def nilai_show(nilai_id: int, db: DbSession, user: CurrentUser) -> dict:
+    row = await _fetch(
+        db, NilaiSemester, nilai_id, NILAI_SHOW_OPTIONS, "Nilai semester"
     )
 
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
 
-@academic_router.put("/nilai-semester/{nilai_id}")
-@academic_router.patch("/nilai-semester/{nilai_id}")
+        if row.siswa_id != siswa.id:
+            raise forbidden()
+
+    return serialize_nilai(row)
+
+
+@academic_router.put(
+    "/nilai-semester/{nilai_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/nilai-semester/{nilai_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def nilai_update(
     nilai_id: int, payload: NilaiSemesterIn, db: DbSession, actor: CurrentUser
 ) -> dict:
@@ -894,7 +1220,10 @@ async def nilai_update(
     )
 
 
-@academic_router.delete("/nilai-semester/{nilai_id}")
+@academic_router.delete(
+    "/nilai-semester/{nilai_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def nilai_destroy(nilai_id: int, db: DbSession) -> dict:
     row = await _fetch(
         db, NilaiSemester, nilai_id, NILAI_SHOW_OPTIONS, "Nilai semester"
@@ -910,7 +1239,11 @@ async def nilai_destroy(nilai_id: int, db: DbSession) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@academic_router.post("/absensi/bulk", status_code=201)
+@academic_router.post(
+    "/absensi/bulk",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def absensi_bulk(payload: AbsensiBulkIn, db: DbSession) -> list[dict]:
     await _assert_exists(db, Jadwal, payload.jadwal_id, "jadwal_id")
 
@@ -981,12 +1314,16 @@ async def absensi_bulk(payload: AbsensiBulkIn, db: DbSession) -> list[dict]:
     ]
 
 
-@academic_router.get("/absensi")
+@academic_router.get(
+    "/absensi", dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))]
+)
 async def absensi_index(
     request: Request,
     db: DbSession,
+    user: CurrentUser,
     jadwal_id: int | None = None,
     tanggal: date | None = None,
+    siswa_id: int | None = None,
 ) -> dict:
     stmt = (
         select(Absensi)
@@ -1000,10 +1337,24 @@ async def absensi_index(
     if tanggal is not None:
         stmt = stmt.where(Absensi.tanggal == tanggal)
 
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa_id is not None and siswa_id != siswa.id:
+            raise forbidden()
+
+        stmt = stmt.where(Absensi.siswa_id == siswa.id)
+    elif siswa_id is not None:
+        stmt = stmt.where(Absensi.siswa_id == siswa_id)
+
     return await paginate(db, stmt, request, 50, serialize_absensi)
 
 
-@academic_router.post("/absensi", status_code=201)
+@academic_router.post(
+    "/absensi",
+    status_code=201,
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def absensi_store(payload: AbsensiIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Jadwal, data.get("jadwal_id"), "jadwal_id")
@@ -1047,9 +1398,20 @@ async def absensi_store(payload: AbsensiIn, db: DbSession) -> dict:
     )
 
 
-@academic_router.get("/absensi/{absensi_id}")
-async def absensi_show(absensi_id: int, db: DbSession) -> dict:
+@academic_router.get(
+    "/absensi/{absensi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_READ_ROLES))],
+)
+async def absensi_show(
+    absensi_id: int, db: DbSession, user: CurrentUser
+) -> dict:
     row = await _fetch(db, Absensi, absensi_id, ABSENSI_SHOW_OPTIONS, "Absensi")
+
+    if user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if row.siswa_id != siswa.id:
+            raise forbidden()
 
     return serialize_absensi(
         row,
@@ -1061,8 +1423,14 @@ async def absensi_show(absensi_id: int, db: DbSession) -> dict:
     )
 
 
-@academic_router.put("/absensi/{absensi_id}")
-@academic_router.patch("/absensi/{absensi_id}")
+@academic_router.put(
+    "/absensi/{absensi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
+@academic_router.patch(
+    "/absensi/{absensi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def absensi_update(absensi_id: int, payload: AbsensiIn, db: DbSession) -> dict:
     row = await _fetch(db, Absensi, absensi_id, ABSENSI_OPTIONS, "Absensi")
     data = payload.model_dump(exclude_unset=True)
@@ -1094,7 +1462,10 @@ async def absensi_update(absensi_id: int, payload: AbsensiIn, db: DbSession) -> 
     )
 
 
-@academic_router.delete("/absensi/{absensi_id}")
+@academic_router.delete(
+    "/absensi/{absensi_id}",
+    dependencies=[Depends(require_roles(*ACADEMIC_WRITE_ROLES))],
+)
 async def absensi_destroy(absensi_id: int, db: DbSession) -> dict:
     row = await _fetch(db, Absensi, absensi_id, ABSENSI_OPTIONS, "Absensi")
     await db.delete(row)
@@ -1108,10 +1479,13 @@ async def absensi_destroy(absensi_id: int, db: DbSession) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@finance_router.get("/tagihan")
+@finance_router.get(
+    "/tagihan", dependencies=[Depends(require_roles(*FINANCE_READ_ROLES))]
+)
 async def tagihan_index(
     request: Request,
     db: DbSession,
+    user: CurrentUser,
     siswa_id: int | None = None,
     status: str | None = None,
 ) -> dict:
@@ -1121,7 +1495,24 @@ async def tagihan_index(
         .order_by(Tagihan.created_at.desc())
     )
 
-    if siswa_id is not None:
+    if user.role == "orang_tua":
+        orang_tua = await _orang_tua_milik_user(db, user)
+        anak_ids = await _anak_tertaut(db, orang_tua.id)
+
+        if siswa_id is not None and siswa_id not in anak_ids:
+            raise forbidden()
+
+        if not anak_ids:
+            return await paginate(
+                db,
+                _kosongkan(stmt, Tagihan),
+                request,
+                20,
+                lambda row: serialize_tagihan(row, with_transaksi=True),
+            )
+
+        stmt = stmt.where(Tagihan.siswa_id.in_(anak_ids))
+    elif siswa_id is not None:
         stmt = stmt.where(Tagihan.siswa_id == siswa_id)
 
     if status is not None:
@@ -1136,7 +1527,11 @@ async def tagihan_index(
     )
 
 
-@finance_router.post("/tagihan", status_code=201)
+@finance_router.post(
+    "/tagihan",
+    status_code=201,
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
 async def tagihan_store(payload: TagihanStoreIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Siswa, data.get("siswa_id"), "siswa_id")
@@ -1198,18 +1593,40 @@ async def tagihan_store(payload: TagihanStoreIn, db: DbSession) -> dict:
     )
 
 
-@finance_router.get("/tagihan/{tagihan_id}")
-async def tagihan_show(tagihan_id: int, db: DbSession) -> dict:
+@finance_router.get(
+    "/tagihan/{tagihan_id}",
+    dependencies=[Depends(require_roles(*FINANCE_READ_ROLES))],
+)
+async def tagihan_show(
+    tagihan_id: int, db: DbSession, user: CurrentUser
+) -> dict:
+    row = await _fetch(
+        db, Tagihan, tagihan_id, TAGIHAN_SHOW_OPTIONS, "Tagihan"
+    )
+
+    if user.role == "orang_tua":
+        orang_tua = await _orang_tua_milik_user(db, user)
+        anak_ids = await _anak_tertaut(db, orang_tua.id)
+
+        if row.siswa_id not in anak_ids:
+            raise forbidden()
+
     return serialize_tagihan(
-        await _fetch(db, Tagihan, tagihan_id, TAGIHAN_SHOW_OPTIONS, "Tagihan"),
+        row,
         with_transaksi=True,
         with_override=True,
         transaksi_with_orang_tua=True,
     )
 
 
-@finance_router.put("/tagihan/{tagihan_id}")
-@finance_router.patch("/tagihan/{tagihan_id}")
+@finance_router.put(
+    "/tagihan/{tagihan_id}",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
+@finance_router.patch(
+    "/tagihan/{tagihan_id}",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
 async def tagihan_update(
     tagihan_id: int, payload: TagihanUpdateIn, db: DbSession, actor: CurrentUser
 ) -> dict:
@@ -1228,7 +1645,10 @@ async def tagihan_update(
     )
 
 
-@finance_router.delete("/tagihan/{tagihan_id}")
+@finance_router.delete(
+    "/tagihan/{tagihan_id}",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
 async def tagihan_destroy(tagihan_id: int, db: DbSession) -> dict:
     row = await _fetch(db, Tagihan, tagihan_id, TAGIHAN_INDEX_OPTIONS, "Tagihan")
     await db.delete(row)
@@ -1242,15 +1662,37 @@ async def tagihan_destroy(tagihan_id: int, db: DbSession) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@finance_router.post("/pembayaran", status_code=201)
-async def pembayaran_store(payload: PembayaranIn, db: DbSession) -> dict:
+@finance_router.post(
+    "/pembayaran",
+    status_code=201,
+    dependencies=[Depends(require_roles(*FINANCE_READ_ROLES))],
+)
+async def pembayaran_store(
+    payload: PembayaranIn, db: DbSession, user: CurrentUser
+) -> dict:
     data = payload.model_dump(exclude_unset=True)
     await _assert_exists(db, Tagihan, data.get("tagihan_id"), "tagihan_id")
-    await _assert_exists(db, OrangTua, data.get("orang_tua_id"), "orang_tua_id")
 
     tagihan = await db.get(Tagihan, data["tagihan_id"])
-    orang_tua = await db.get(OrangTua, data["orang_tua_id"])
-    assert tagihan is not None and orang_tua is not None
+    assert tagihan is not None
+
+    if user.role == "orang_tua":
+        orang_tua = await _orang_tua_milik_user(db, user)
+        anak_ids = await _anak_tertaut(db, orang_tua.id)
+
+        if tagihan.siswa_id not in anak_ids:
+            raise forbidden()
+
+        # Orang tua hanya boleh membuat transaksi pending untuk anaknya;
+        # status lunas tetap ditentukan webhook/admin.
+        data["orang_tua_id"] = orang_tua.id
+        data["gross_amount"] = tagihan.nominal
+        data["transaction_status"] = "pending"
+        data["paid_at"] = None
+    else:
+        await _assert_exists(db, OrangTua, data.get("orang_tua_id"), "orang_tua_id")
+        orang_tua = await db.get(OrangTua, data["orang_tua_id"])
+        assert orang_tua is not None
 
     if data.get("order_id"):
         duplicate = await db.scalar(
@@ -1299,7 +1741,10 @@ async def pembayaran_store(payload: PembayaranIn, db: DbSession) -> dict:
 # ---------------------------------------------------------------------------
 
 
-@finance_router.get("/pengaturan-website")
+@finance_router.get(
+    "/pengaturan-website",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
 async def pengaturan_website_show(db: DbSession) -> dict:
     row = await db.scalar(select(PengaturanWebsite).where(PengaturanWebsite.id == 1))
 
@@ -1313,8 +1758,14 @@ async def pengaturan_website_show(db: DbSession) -> dict:
     return serialize_pengaturan(row)
 
 
-@finance_router.put("/pengaturan-website")
-@finance_router.patch("/pengaturan-website")
+@finance_router.put(
+    "/pengaturan-website",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
+@finance_router.patch(
+    "/pengaturan-website",
+    dependencies=[Depends(require_roles(*FINANCE_WRITE_ROLES))],
+)
 async def pengaturan_website_update(
     payload: PengaturanWebsiteIn, db: DbSession
 ) -> dict:

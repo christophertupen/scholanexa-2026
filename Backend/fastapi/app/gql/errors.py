@@ -16,3 +16,11 @@ def forbidden(message: str = "This action is unauthorized.") -> None:
 def bad_user_input(message: str) -> None:
     """Lempar error BAD_USER_INPUT untuk argumen yang tidak valid."""
     raise StrawberryGraphQLError(message, extensions={"code": "BAD_USER_INPUT"})
+
+
+def not_found(what: str = "Data") -> None:
+    """Lempar error NOT_FOUND untuk record yang diminta tetapi tidak ada."""
+    raise StrawberryGraphQLError(
+        f"{what} tidak ditemukan.",
+        extensions={"code": "NOT_FOUND"},
+    )

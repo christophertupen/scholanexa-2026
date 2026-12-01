@@ -7,11 +7,13 @@ registrasi, OTP, login, logout, webhook Midtrans, serta unggah/unduh berkas di R
 import strawberry
 from strawberry.extensions import QueryDepthLimiter
 
+from .mutations import Mutation
 from .queries import Query
 
 MAX_QUERY_DEPTH = 8
 
 schema = strawberry.Schema(
     query=Query,
+    mutation=Mutation,
     extensions=[lambda: QueryDepthLimiter(max_depth=MAX_QUERY_DEPTH)],
 )

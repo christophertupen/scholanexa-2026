@@ -1,615 +1,2351 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
-  title: ScholaNexa REST API
-  version: 1.0.0
-  description: |
-    API untuk aplikasi mobile ScholaNexa (siswa, guru, orang tua).
-    Admin dan Akademik/TU memakai panel web Filament, bukan API ini.
+  title: ScholaNexa REST API (FastAPI)
+  version: 1.1.0
+  description: 'API REST ScholaNexa yang dilayani FastAPI di balik Nginx pada prefiks
+    `/api`.
 
-    **Konvensi**
-    - Base URL: `/api/v1`. Autentikasi: header `Authorization: Bearer <token>` (Laravel Sanctum).
-    - Sukses: `{ "success": true, "message": "...", "data": ... }`
-    - Gagal: `{ "success": false, "message": "...", "errors": { "field": ["pesan"] } }`
-    - Daftar memakai pagination: `?page=1&per_page=20`; respons menyertakan `meta` (current_page, last_page, total).
-    - Waktu format ISO 8601, zona Asia/Jakarta. Nominal dalam rupiah (integer).
-    - Kode status: 200/201 sukses, 401 belum login, 403 role/kepemilikan salah, 404 tidak ditemukan, 422 validasi gagal, 429 terlalu banyak percobaan.
-    - Otorisasi per role dilakukan di backend (policy), bukan hanya disembunyikan di UI.
-servers:
-  - url: https://scholanexa.test/api/v1
-tags:
-  - {name: Auth, description: "Iterasi 1"}
-  - {name: Profil, description: "Iterasi 1 & 4"}
-  - {name: Jadwal, description: "Iterasi 1"}
-  - {name: Materi, description: "Iterasi 2"}
-  - {name: Tugas, description: "Iterasi 2"}
-  - {name: Nilai, description: "Iterasi 2"}
-  - {name: Pembayaran, description: "Iterasi 3"}
-  - {name: Absensi, description: "Iterasi 4"}
-  - {name: Bank Soal, description: "Iterasi 4"}
-  - {name: Beranda, description: "Iterasi 4"}
-security:
-  - bearerAuth: []
+
+    **Autentikasi**
+
+    - Kirim `Authorization: Bearer <JWT>` untuk endpoint terlindungi.
+
+    - Token diterbitkan oleh `/api/auth/login` atau `/api/auth/verify-otp`.
+
+
+    **Kontrak respons**
+
+    - Sukses: objek/array langsung atau objek pagination Laravel-style (`current_page`,
+    `data`, `last_page`, `total`, dst).
+
+    - Tidak ada wrapper `{success, message, data}`.
+
+    - Gagal: `{"message": "...", "errors": {"field": ["pesan"]}}`.
+
+
+    **GraphQL**
+
+    - Endpoint baca/tulis akademik tersedia di `/api/graphql` (POST).
+
+    - Registrasi, OTP, login, logout, unggah/unduh berkas, dan webhook tetap REST.'
 paths:
-  /auth/register:
+  /api/health:
+    get:
+      summary: Health
+      operationId: health_api_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Health Api Health Get
+  /api/auth/login:
     post:
-      tags: [Auth]
-      security: []
-      summary: Registrasi siswa atau orang tua (kirim OTP ke email)
-      description: |
-        `nis` wajib terdaftar di data siswa. Untuk role `orang_tua`, `nis` adalah NIS anak dan akun
-        otomatis ditautkan ke siswa (status `active`, atau `pending` bila perlu validasi Akademik).
-        Akun dibuat dengan `is_active=false` sampai OTP terverifikasi.
+      tags:
+      - auth
+      summary: Login
+      operationId: login_api_auth_login_post
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [role, name, email, password, password_confirmation, nis]
-              properties:
-                role: {type: string, enum: [siswa, orang_tua]}
-                name: {type: string}
-                email: {type: string, format: email}
-                password: {type: string, minLength: 8}
-                password_confirmation: {type: string}
-                nis: {type: string, description: "NIS siswa, atau NIS anak untuk orang tua"}
-      responses:
-        '201': {description: "Akun dibuat, OTP dikirim", content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}}
-        '422': {$ref: '#/components/responses/Validation'}
-  /auth/verify-otp:
-    post:
-      tags: [Auth]
-      security: []
-      summary: Verifikasi OTP 6 digit; akun aktif dan token dikembalikan
-      description: OTP berlaku 5 menit, disimpan sebagai hash, ada batas percobaan (lalu 429).
-      requestBody:
+              $ref: '#/components/schemas/LoginIn'
         required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Login Api Auth Login Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/me:
+    get:
+      tags:
+      - auth
+      summary: Me
+      operationId: me_api_auth_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Me Api Auth Me Get
+      security:
+      - bearerAuth: []
+  /api/auth/logout:
+    post:
+      tags:
+      - auth
+      summary: Logout
+      operationId: logout_api_auth_logout_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Logout Api Auth Logout Post
+      security:
+      - bearerAuth: []
+  /api/auth/register:
+    post:
+      tags:
+      - auth
+      summary: Register
+      operationId: register_api_auth_register_post
+      requestBody:
         content:
           application/json:
             schema:
-              type: object
-              required: [email, code]
-              properties:
-                email: {type: string, format: email}
-                code: {type: string, minLength: 6, maxLength: 6}
-      responses:
-        '200': {$ref: '#/components/responses/AuthOk'}
-        '422': {description: "OTP salah atau kedaluwarsa", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-        '429': {$ref: '#/components/responses/TooMany'}
-  /auth/resend-otp:
-    post:
-      tags: [Auth]
-      security: []
-      summary: Kirim ulang OTP (dibatasi frekuensi)
-      requestBody:
+              $ref: '#/components/schemas/RegisterIn'
         required: true
-        content:
-          application/json:
-            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
-      responses:
-        '200': {description: OTP dikirim ulang}
-        '429': {$ref: '#/components/responses/TooMany'}
-  /auth/login:
-    post:
-      tags: [Auth]
-      security: []
-      summary: Login email + password (semua role mobile)
-      description: Ditolak (403) bila akun belum verifikasi OTP atau dinonaktifkan. Login dicatat di log aktivitas.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email: {type: string, format: email}
-                password: {type: string}
-                device_name: {type: string, description: "Nama perangkat untuk label token"}
-      responses:
-        '200': {$ref: '#/components/responses/AuthOk'}
-        '401': {description: "Email atau password salah", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-        '403': {description: "Akun belum terverifikasi / nonaktif", content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-  /auth/logout:
-    post:
-      tags: [Auth]
-      summary: Logout dan cabut token saat ini
-      responses:
-        '200': {description: Berhasil keluar}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-  /auth/forgot-password:
-    post:
-      tags: [Auth]
-      security: []
-      summary: Minta tautan reset password (iterasi 4)
-      description: Tautan berlaku 24 jam, sekali pakai. Respons selalu sama agar email tidak bisa ditebak.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
-      responses:
-        '200': {description: "Jika email terdaftar, tautan dikirim"}
-  /auth/reset-password:
-    post:
-      tags: [Auth]
-      security: []
-      summary: Atur password baru dengan token dari email (iterasi 4)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, token, password, password_confirmation]
-              properties:
-                email: {type: string, format: email}
-                token: {type: string}
-                password: {type: string, minLength: 8}
-                password_confirmation: {type: string}
-      responses:
-        '200': {description: Password diganti}
-        '422': {$ref: '#/components/responses/Validation'}
-  /me:
-    get:
-      tags: [Profil]
-      summary: Profil pengguna login (termasuk data siswa/guru/orang tua)
-      responses:
-        '200': {description: OK, content: {application/json: {schema: {$ref: '#/components/schemas/Envelope'}}}}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-  /me/email:
-    post:
-      tags: [Profil]
-      summary: Minta ganti email (OTP dikirim ke email baru) (iterasi 4)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {type: object, required: [new_email], properties: {new_email: {type: string, format: email}}}
-      responses:
-        '200': {description: OTP dikirim ke email baru}
-        '422': {$ref: '#/components/responses/Validation'}
-  /me/email/verify:
-    post:
-      tags: [Profil]
-      summary: Verifikasi OTP email baru (iterasi 4)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {type: object, required: [code], properties: {code: {type: string}}}
-      responses:
-        '200': {description: Email diperbarui}
-        '422': {description: OTP salah/kedaluwarsa}
-  /anak:
-    get:
-      tags: [Profil]
-      summary: "[Orang tua] Daftar anak yang tertaut (untuk switch profile)"
-      responses:
-        '200': {description: "Daftar {siswa_id, nama, nis, kelas, status_relasi}"}
-        '403': {$ref: '#/components/responses/Forbidden'}
-  /jadwal:
-    get:
-      tags: [Jadwal]
-      summary: Jadwal pelajaran (read-only)
-      description: |
-        Siswa: jadwal kelasnya. Guru: jadwal mengajarnya. Orang tua: wajib `siswa_id` anak yang tertaut.
-      parameters:
-        - {name: hari, in: query, schema: {type: string, enum: [senin, selasa, rabu, kamis, jumat, sabtu]}}
-        - {name: siswa_id, in: query, schema: {type: integer}, description: "Khusus orang tua"}
-      responses:
-        '200': {description: "Daftar {id, hari, jam_mulai, jam_selesai, ruang, mata_pelajaran, kelas, guru}"}
-  /guru/kelas:
-    get:
-      tags: [Jadwal]
-      summary: "[Guru] Kelas dan mapel yang diampu"
-      responses:
-        '200': {description: OK}
-  /guru/kelas/{kelas_id}/siswa:
-    get:
-      tags: [Jadwal]
-      summary: "[Guru] Daftar siswa per kelas"
-      parameters: [{$ref: '#/components/parameters/KelasId'}]
-      responses:
-        '200': {description: OK}
-        '403': {$ref: '#/components/responses/Forbidden'}
-  /materi:
-    get:
-      tags: [Materi]
-      summary: "Daftar materi (siswa: kelasnya; guru: miliknya)"
-      parameters:
-        - {name: mata_pelajaran_id, in: query, schema: {type: integer}}
-        - {name: kelas_id, in: query, schema: {type: integer}}
-        - $ref: '#/components/parameters/Page'
-      responses:
-        '200': {description: OK}
-    post:
-      tags: [Materi]
-      summary: "[Guru] Unggah materi (hanya mapel & kelas yang diampu)"
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema: {$ref: '#/components/schemas/MateriInput'}
-      responses:
-        '201': {description: Dibuat}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '422': {$ref: '#/components/responses/Validation'}
-  /materi/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Materi]
-      summary: Detail materi (termasuk URL unduh)
-      responses: {'200': {description: OK}, '404': {$ref: '#/components/responses/NotFound'}}
-    post:
-      tags: [Materi]
-      summary: "[Guru] Ubah materi (kirim `_method=PUT` untuk multipart)"
-      requestBody:
-        content:
-          multipart/form-data:
-            schema: {$ref: '#/components/schemas/MateriInput'}
-      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
-    delete:
-      tags: [Materi]
-      summary: "[Guru] Hapus materi"
-      responses: {'200': {description: Dihapus}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /tugas:
-    get:
-      tags: [Tugas]
-      summary: "Daftar tugas (siswa: beserta status pengumpulan Belum Dikumpul / Sudah Dikumpul / Terlambat)"
-      parameters:
-        - {name: status, in: query, schema: {type: string, enum: [belum, dikumpulkan, terlambat]}}
-        - $ref: '#/components/parameters/Page'
-      responses:
-        '200': {description: OK}
-    post:
-      tags: [Tugas]
-      summary: "[Guru] Buat tugas"
-      description: "`deadline` tidak boleh lebih awal dari waktu pembuatan. Lampiran opsional."
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema: {$ref: '#/components/schemas/TugasInput'}
-      responses:
-        '201': {description: Dibuat}
-        '422': {$ref: '#/components/responses/Validation'}
-  /tugas/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Tugas]
-      summary: Detail tugas
-      responses: {'200': {description: OK}, '404': {$ref: '#/components/responses/NotFound'}}
-    post:
-      tags: [Tugas]
-      summary: "[Guru] Ubah tugas (kirim `_method=PUT`); bisa memperpanjang deadline"
-      requestBody:
-        content:
-          multipart/form-data:
-            schema: {$ref: '#/components/schemas/TugasInput'}
-      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
-    delete:
-      tags: [Tugas]
-      summary: "[Guru] Hapus tugas"
-      responses: {'200': {description: Dihapus}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /tugas/{id}/pengumpulan:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    post:
-      tags: [Tugas]
-      summary: "[Siswa] Unggah / unggah ulang jawaban"
-      description: "Maks 10 MB; format PDF, DOCX, JPG, PNG, ZIP. Ditolak (422) bila lewat deadline. Unggah ulang menimpa file sebelumnya selama belum deadline."
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file]
-              properties:
-                file: {type: string, format: binary}
-      responses:
-        '201': {description: Tersimpan}
-        '422': {description: "File terlalu besar, format salah, atau melewati deadline"}
-    get:
-      tags: [Tugas]
-      summary: "[Guru] Daftar siswa yang sudah/belum mengumpulkan (hanya kelas yang diampu)"
-      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /pengumpulan/{id}/nilai:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    put:
-      tags: [Tugas]
-      summary: "[Guru] Beri nilai dan catatan untuk jawaban siswa"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [nilai]
-              properties:
-                nilai: {type: number, minimum: 0, maximum: 100}
-                catatan_guru: {type: string}
-      responses: {'200': {description: Tersimpan}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /pengumpulan/{id}/unduh:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Tugas]
-      summary: "[Guru] Unduh file jawaban siswa"
-      responses:
-        '200': {description: File, content: {application/octet-stream: {schema: {type: string, format: binary}}}}
-        '403': {$ref: '#/components/responses/Forbidden'}
-  /nilai-semester:
-    get:
-      tags: [Nilai]
-      summary: Nilai semester, catatan guru, status lulus
-      description: "Siswa: miliknya. Orang tua: wajib `siswa_id` anak tertaut. Guru: mapel & kelas yang diampu (filter `kelas_id`)."
-      parameters:
-        - {name: siswa_id, in: query, schema: {type: integer}}
-        - {name: kelas_id, in: query, schema: {type: integer}}
-        - {name: tahun_ajaran_id, in: query, schema: {type: integer}}
-        - {name: semester, in: query, schema: {type: string, enum: [ganjil, genap]}}
-      responses:
-        '200': {description: OK}
-    post:
-      tags: [Nilai]
-      summary: "[Guru] Input nilai semester"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/NilaiInput'}
-      responses:
-        '201': {description: Tersimpan}
-        '409': {description: "Nilai untuk siswa/mapel/semester ini sudah ada, gunakan PUT"}
-        '422': {$ref: '#/components/responses/Validation'}
-  /nilai-semester/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    put:
-      tags: [Nilai]
-      summary: "[Guru] Ubah nilai (perubahan dicatat di riwayat: siapa, kapan, sebelum/sesudah)"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/NilaiInput'}
-      responses: {'200': {description: Diperbarui}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /nilai-semester/{id}/riwayat:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Nilai]
-      summary: Riwayat perubahan nilai
-      responses: {'200': {description: "Daftar {aksi, perubahan, diubah_oleh, created_at}"}}
-  /tagihan:
-    get:
-      tags: [Pembayaran]
-      summary: "[Orang tua] Daftar tagihan anak"
-      parameters:
-        - {name: siswa_id, in: query, required: true, schema: {type: integer}}
-        - {name: status, in: query, schema: {type: string, enum: [belum, lunas]}}
-      responses:
-        '200': {description: "Daftar {id, jenis, periode, nominal, jatuh_tempo, status}"}
-        '403': {$ref: '#/components/responses/Forbidden'}
-  /tagihan/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Pembayaran]
-      summary: "[Orang tua] Detail tagihan"
-      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /tagihan/{id}/bayar:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    post:
-      tags: [Pembayaran]
-      summary: "[Orang tua] Mulai pembayaran (buat transaksi Midtrans Snap)"
-      description: |
-        Backend membuat `order_id` unik dan transaksi Snap. Aplikasi membuka `redirect_url` di WebView.
-        Status tagihan **tidak** berubah dari aplikasi; hanya webhook Midtrans yang valid yang
-        mengubahnya menjadi `lunas`. Setelah WebView ditutup, aplikasi memuat ulang `GET /tagihan/{id}`.
       responses:
         '201':
-          description: Transaksi dibuat
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Register Api Auth Register Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/verify-otp:
+    post:
+      tags:
+      - auth
+      summary: Verify Otp
+      operationId: verify_otp_api_auth_verify_otp_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyOtpIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Verify Otp Api Auth Verify Otp Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/resend-otp:
+    post:
+      tags:
+      - auth
+      summary: Resend Otp
+      operationId: resend_otp_api_auth_resend_otp_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResendOtpIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Resend Otp Api Auth Resend Otp Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/materi:
+    get:
+      summary: Materi Index
+      operationId: materi_index_api_materi_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: kelas_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Kelas Id
+      - name: mata_pelajaran_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Mata Pelajaran Id
+      responses:
+        '200':
+          description: Successful Response
           content:
             application/json:
               schema:
                 type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      order_id: {type: string}
-                      snap_token: {type: string}
-                      redirect_url: {type: string, format: uri}
-        '409': {description: "Tagihan sudah lunas"}
-        '403': {$ref: '#/components/responses/Forbidden'}
-  /pembayaran/riwayat:
-    get:
-      tags: [Pembayaran]
-      summary: "[Orang tua] Riwayat pembayaran anak"
-      parameters:
-        - {name: siswa_id, in: query, required: true, schema: {type: integer}}
-      responses: {'200': {description: OK}}
-  /webhooks/midtrans:
+                additionalProperties: true
+                title: Response Materi Index Api Materi Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
     post:
-      tags: [Pembayaran]
-      security: []
-      summary: Notifikasi pembayaran dari Midtrans (bukan untuk dipanggil aplikasi)
-      description: |
-        Wajib memverifikasi `signature_key` = SHA512(order_id + status_code + gross_amount + ServerKey).
-        Respons 200 untuk notifikasi valid (idempoten: notifikasi berulang tidak mengubah hasil),
-        403 bila signature salah. `settlement`/`capture` aman => tagihan `lunas`, `paid_at` diisi.
-        Seluruh payload disimpan di `midtrans_response`.
+      summary: Materi Store
+      operationId: materi_store_api_materi_post
+      security:
+      - bearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                order_id: {type: string}
-                transaction_id: {type: string}
-                transaction_status: {type: string, enum: [capture, settlement, pending, deny, cancel, expire, failure]}
-                fraud_status: {type: string}
-                payment_type: {type: string}
-                status_code: {type: string}
-                gross_amount: {type: string}
-                signature_key: {type: string}
+              $ref: '#/components/schemas/MateriIn'
       responses:
-        '200': {description: Diproses}
-        '403': {description: Signature tidak valid}
-  /absensi:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Materi Store Api Materi Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/materi/{materi_id}:
     get:
-      tags: [Absensi]
-      summary: "Rekap absensi per mata pelajaran (siswa: miliknya; orang tua: `siswa_id` anak)"
+      summary: Materi Show
+      operationId: materi_show_api_materi__materi_id__get
+      security:
+      - bearerAuth: []
       parameters:
-        - {name: siswa_id, in: query, schema: {type: integer}}
-        - {name: mata_pelajaran_id, in: query, schema: {type: integer}}
-        - {name: bulan, in: query, schema: {type: string, example: "2026-12"}}
-      responses: {'200': {description: "Rekap {hadir, sakit, izin, alpa} + daftar tanggal"}}
-    post:
-      tags: [Absensi]
-      summary: "[Guru] Input absensi satu sesi untuk banyak siswa (kelas & mapel yang diampu)"
+      - name: materi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Materi Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Materi Show Api Materi  Materi Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Materi Update
+      operationId: materi_update_api_materi__materi_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: materi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Materi Id
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [jadwal_id, tanggal, data]
-              properties:
-                jadwal_id: {type: integer}
-                tanggal: {type: string, format: date}
-                data:
-                  type: array
-                  items:
-                    type: object
-                    required: [siswa_id, status_kehadiran]
-                    properties:
-                      siswa_id: {type: integer}
-                      status_kehadiran: {type: string, enum: [hadir, sakit, izin, alpa]}
-                      keterangan: {type: string}
-      responses: {'201': {description: Tersimpan}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /bank-soal:
-    get:
-      tags: [Bank Soal]
-      summary: "[Siswa kelas 12 / Guru] Daftar bank soal"
-      description: "Siswa kelas 10 dan 11 mendapat 403."
-      parameters: [{name: mata_pelajaran_id, in: query, schema: {type: integer}}]
-      responses: {'200': {description: OK}, '403': {$ref: '#/components/responses/Forbidden'}}
+              $ref: '#/components/schemas/MateriIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Materi Update Api Materi  Materi Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Materi Update
+      operationId: materi_update_api_materi__materi_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: materi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Materi Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MateriIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Materi Update Api Materi  Materi Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Materi Destroy
+      operationId: materi_destroy_api_materi__materi_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: materi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Materi Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Materi Destroy Api Materi  Materi Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/materi/{materi_id}/upload:
     post:
-      tags: [Bank Soal]
-      summary: "[Guru] Unggah soal (PDF)"
+      summary: Materi Upload
+      description: Unggah berkas materi dan perbarui `file_path`/`file_name`.
+      operationId: materi_upload_api_materi__materi_id__upload_post
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: materi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Materi Id
       requestBody:
         required: true
         content:
           multipart/form-data:
             schema:
-              type: object
-              required: [mata_pelajaran_id, judul, deskripsi, file]
-              properties:
-                mata_pelajaran_id: {type: integer}
-                judul: {type: string}
-                deskripsi: {type: string}
-                file: {type: string, format: binary}
-      responses: {'201': {description: Dibuat}}
-  /bank-soal/{id}:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    delete:
-      tags: [Bank Soal]
-      summary: "[Guru] Hapus soal (ubah: POST dengan `_method=PUT`)"
-      responses: {'200': {description: Dihapus}}
-  /bank-soal/{id}/unduh:
-    parameters: [{$ref: '#/components/parameters/Id'}]
-    get:
-      tags: [Bank Soal]
-      summary: "[Siswa kelas 12] Unduh file soal"
-      responses: {'200': {description: File}, '403': {$ref: '#/components/responses/Forbidden'}}
-  /beranda:
-    get:
-      tags: [Beranda]
-      summary: Ringkasan beranda sesuai role (iterasi 4)
-      description: "Siswa: jadwal hari ini, tugas terdekat, ringkasan nilai & absensi. Guru: jadwal hari ini, kelas diampu, tugas aktif. Orang tua: (param `siswa_id`) ringkasan nilai, absensi, tagihan."
-      parameters: [{name: siswa_id, in: query, schema: {type: integer}}]
-      responses: {'200': {description: OK}}
-components:
-  securitySchemes:
-    bearerAuth: {type: http, scheme: bearer}
-  parameters:
-    Id: {name: id, in: path, required: true, schema: {type: integer}}
-    KelasId: {name: kelas_id, in: path, required: true, schema: {type: integer}}
-    Page:
-      name: page
-      in: query
-      schema: {type: integer, default: 1}
-  responses:
-    AuthOk:
-      description: Berhasil, token dikembalikan
-      content:
-        application/json:
-          schema:
-            type: object
-            properties:
-              success: {type: boolean}
-              message: {type: string}
-              data:
+              $ref: '#/components/schemas/Body_materi_upload_api_materi__materi_id__upload_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
                 type: object
-                properties:
-                  token: {type: string}
-                  user: {$ref: '#/components/schemas/User'}
-    Unauthorized: {description: Belum login / token tidak valid, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-    Forbidden: {description: Role atau kepemilikan data tidak sesuai, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-    NotFound: {description: Data tidak ditemukan, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-    Validation: {description: Validasi gagal, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
-    TooMany: {description: Terlalu banyak percobaan, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+                additionalProperties: true
+                title: Response Materi Upload Api Materi  Materi Id  Upload Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/tugas:
+    get:
+      summary: Tugas Index
+      operationId: tugas_index_api_tugas_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: kelas_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Kelas Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Index Api Tugas Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Tugas Store
+      operationId: tugas_store_api_tugas_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TugasIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Store Api Tugas Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/tugas/{tugas_id}:
+    get:
+      summary: Tugas Show
+      operationId: tugas_show_api_tugas__tugas_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tugas Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Show Api Tugas  Tugas Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Tugas Update
+      operationId: tugas_update_api_tugas__tugas_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tugas Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TugasIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Update Api Tugas  Tugas Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Tugas Update
+      operationId: tugas_update_api_tugas__tugas_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tugas Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TugasIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Update Api Tugas  Tugas Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Tugas Destroy
+      operationId: tugas_destroy_api_tugas__tugas_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tugas Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Destroy Api Tugas  Tugas Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/tugas/{tugas_id}/upload:
+    post:
+      summary: Tugas Upload
+      description: Unggah berkas lampiran tugas dan perbarui `file_path`/`file_name`.
+      operationId: tugas_upload_api_tugas__tugas_id__upload_post
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tugas Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_tugas_upload_api_tugas__tugas_id__upload_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tugas Upload Api Tugas  Tugas Id  Upload Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/pengumpulan-tugas:
+    get:
+      summary: Pengumpulan Index
+      operationId: pengumpulan_index_api_pengumpulan_tugas_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tugas_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Tugas Id
+      - name: siswa_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Siswa Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Index Api Pengumpulan Tugas Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Pengumpulan Store
+      operationId: pengumpulan_store_api_pengumpulan_tugas_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PengumpulanTugasIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Store Api Pengumpulan Tugas Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/pengumpulan-tugas/{pengumpulan_id}:
+    get:
+      summary: Pengumpulan Show
+      operationId: pengumpulan_show_api_pengumpulan_tugas__pengumpulan_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: pengumpulan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Pengumpulan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Show Api Pengumpulan Tugas  Pengumpulan
+                  Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Pengumpulan Update
+      operationId: pengumpulan_update_api_pengumpulan_tugas__pengumpulan_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: pengumpulan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Pengumpulan Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PengumpulanTugasIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Update Api Pengumpulan Tugas  Pengumpulan
+                  Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Pengumpulan Update
+      operationId: pengumpulan_update_api_pengumpulan_tugas__pengumpulan_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: pengumpulan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Pengumpulan Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PengumpulanTugasIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Update Api Pengumpulan Tugas  Pengumpulan
+                  Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Pengumpulan Destroy
+      operationId: pengumpulan_destroy_api_pengumpulan_tugas__pengumpulan_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: pengumpulan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Pengumpulan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Destroy Api Pengumpulan Tugas  Pengumpulan
+                  Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/pengumpulan-tugas/{pengumpulan_id}/upload:
+    post:
+      summary: Pengumpulan Upload
+      description: Unggah berkas jawaban dan perbarui `file_jawaban`/`file_name`.
+      operationId: pengumpulan_upload_api_pengumpulan_tugas__pengumpulan_id__upload_post
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: pengumpulan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Pengumpulan Id
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_pengumpulan_upload_api_pengumpulan_tugas__pengumpulan_id__upload_post'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Pengumpulan Upload Api Pengumpulan Tugas  Pengumpulan
+                  Id  Upload Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/bank-soal:
+    get:
+      summary: Bank Soal Index
+      operationId: bank_soal_index_api_bank_soal_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: mata_pelajaran_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Mata Pelajaran Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Index Api Bank Soal Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Bank Soal Store
+      operationId: bank_soal_store_api_bank_soal_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankSoalIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Store Api Bank Soal Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/bank-soal/{bank_soal_id}:
+    get:
+      summary: Bank Soal Show
+      operationId: bank_soal_show_api_bank_soal__bank_soal_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: bank_soal_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Bank Soal Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Show Api Bank Soal  Bank Soal Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Bank Soal Update
+      operationId: bank_soal_update_api_bank_soal__bank_soal_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: bank_soal_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Bank Soal Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankSoalIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Update Api Bank Soal  Bank Soal Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Bank Soal Update
+      operationId: bank_soal_update_api_bank_soal__bank_soal_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: bank_soal_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Bank Soal Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BankSoalIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Update Api Bank Soal  Bank Soal Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Bank Soal Destroy
+      operationId: bank_soal_destroy_api_bank_soal__bank_soal_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: bank_soal_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Bank Soal Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Bank Soal Destroy Api Bank Soal  Bank Soal Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/nilai-semester:
+    get:
+      summary: Nilai Index
+      operationId: nilai_index_api_nilai_semester_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: siswa_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Siswa Id
+      - name: tahun_ajaran_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Tahun Ajaran Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Index Api Nilai Semester Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Nilai Store
+      operationId: nilai_store_api_nilai_semester_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NilaiSemesterIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Store Api Nilai Semester Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/nilai-semester/{nilai_id}:
+    get:
+      summary: Nilai Show
+      operationId: nilai_show_api_nilai_semester__nilai_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: nilai_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Nilai Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Show Api Nilai Semester  Nilai Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Nilai Update
+      operationId: nilai_update_api_nilai_semester__nilai_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: nilai_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Nilai Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NilaiSemesterIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Update Api Nilai Semester  Nilai Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Nilai Update
+      operationId: nilai_update_api_nilai_semester__nilai_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: nilai_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Nilai Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NilaiSemesterIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Update Api Nilai Semester  Nilai Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Nilai Destroy
+      operationId: nilai_destroy_api_nilai_semester__nilai_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: nilai_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Nilai Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Nilai Destroy Api Nilai Semester  Nilai Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/absensi/bulk:
+    post:
+      summary: Absensi Bulk
+      operationId: absensi_bulk_api_absensi_bulk_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsensiBulkIn'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  additionalProperties: true
+                  type: object
+                type: array
+                title: Response Absensi Bulk Api Absensi Bulk Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - bearerAuth: []
+  /api/absensi:
+    get:
+      summary: Absensi Index
+      operationId: absensi_index_api_absensi_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: jadwal_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Jadwal Id
+      - name: tanggal
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date
+          - type: 'null'
+          title: Tanggal
+      - name: siswa_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Siswa Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Index Api Absensi Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Absensi Store
+      operationId: absensi_store_api_absensi_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsensiIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Store Api Absensi Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/absensi/{absensi_id}:
+    get:
+      summary: Absensi Show
+      operationId: absensi_show_api_absensi__absensi_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: absensi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Absensi Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Show Api Absensi  Absensi Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Absensi Update
+      operationId: absensi_update_api_absensi__absensi_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: absensi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Absensi Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsensiIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Update Api Absensi  Absensi Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Absensi Update
+      operationId: absensi_update_api_absensi__absensi_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: absensi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Absensi Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AbsensiIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Update Api Absensi  Absensi Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Absensi Destroy
+      operationId: absensi_destroy_api_absensi__absensi_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: absensi_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Absensi Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Absensi Destroy Api Absensi  Absensi Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/tagihan:
+    get:
+      summary: Tagihan Index
+      operationId: tagihan_index_api_tagihan_get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: siswa_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Siswa Id
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Index Api Tagihan Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    post:
+      summary: Tagihan Store
+      operationId: tagihan_store_api_tagihan_post
+      security:
+      - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TagihanStoreIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Store Api Tagihan Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/tagihan/{tagihan_id}:
+    get:
+      summary: Tagihan Show
+      operationId: tagihan_show_api_tagihan__tagihan_id__get
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tagihan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tagihan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Show Api Tagihan  Tagihan Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    patch:
+      summary: Tagihan Update
+      operationId: tagihan_update_api_tagihan__tagihan_id__patch
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tagihan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tagihan Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TagihanUpdateIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Update Api Tagihan  Tagihan Id  Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Tagihan Update
+      operationId: tagihan_update_api_tagihan__tagihan_id__put
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tagihan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tagihan Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TagihanUpdateIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Update Api Tagihan  Tagihan Id  Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Tagihan Destroy
+      operationId: tagihan_destroy_api_tagihan__tagihan_id__delete
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: tagihan_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Tagihan Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Tagihan Destroy Api Tagihan  Tagihan Id  Delete
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/pembayaran:
+    post:
+      summary: Pembayaran Store
+      operationId: pembayaran_store_api_pembayaran_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PembayaranIn'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Pembayaran Store Api Pembayaran Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - bearerAuth: []
+  /api/pengaturan-website:
+    get:
+      summary: Pengaturan Website Show
+      operationId: pengaturan_website_show_api_pengaturan_website_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Pengaturan Website Show Api Pengaturan Website Get
+      security:
+      - bearerAuth: []
+    put:
+      summary: Pengaturan Website Update
+      operationId: pengaturan_website_update_api_pengaturan_website_put
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PengaturanWebsiteIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Pengaturan Website Update Api Pengaturan Website Put
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - bearerAuth: []
+    patch:
+      summary: Pengaturan Website Update
+      operationId: pengaturan_website_update_api_pengaturan_website_patch
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PengaturanWebsiteIn'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Pengaturan Website Update Api Pengaturan Website Patch
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - bearerAuth: []
+  /api/graphql:
+    get:
+      tags:
+      - graphql
+      summary: Handle Http Get
+      operationId: handle_http_get_api_graphql_get
+      responses:
+        '200':
+          description: The GraphiQL integrated development environment.
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: Not found if GraphiQL or query via GET are not enabled.
+      security:
+      - bearerAuth: []
+    post:
+      tags:
+      - graphql
+      summary: Handle Http Post
+      operationId: handle_http_post_api_graphql_post
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - bearerAuth: []
+components:
   schemas:
-    Envelope:
-      type: object
+    AbsensiBulkIn:
       properties:
-        success: {type: boolean}
-        message: {type: string}
-        data: {}
-    Error:
+        jadwal_id:
+          type: integer
+          title: Jadwal Id
+        tanggal:
+          type: string
+          format: date
+          title: Tanggal
+        items:
+          items:
+            $ref: '#/components/schemas/AbsensiItemIn'
+          type: array
+          minItems: 1
+          title: Items
       type: object
+      required:
+      - jadwal_id
+      - tanggal
+      - items
+      title: AbsensiBulkIn
+    AbsensiIn:
       properties:
-        success: {type: boolean, example: false}
-        message: {type: string}
-        errors:
-          type: object
-          additionalProperties: {type: array, items: {type: string}}
-    User:
+        jadwal_id:
+          type: integer
+          title: Jadwal Id
+        siswa_id:
+          type: integer
+          title: Siswa Id
+        guru_id:
+          type: integer
+          title: Guru Id
+        tanggal:
+          type: string
+          format: date
+          title: Tanggal
+        status_kehadiran:
+          type: string
+          enum:
+          - hadir
+          - sakit
+          - izin
+          - alpa
+          title: Status Kehadiran
+        keterangan:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Keterangan
       type: object
+      required:
+      - jadwal_id
+      - siswa_id
+      - guru_id
+      - tanggal
+      - status_kehadiran
+      title: AbsensiIn
+    AbsensiItemIn:
       properties:
-        id: {type: integer}
-        name: {type: string}
-        email: {type: string}
-        role: {type: string, enum: [guru, siswa, orang_tua]}
-        profil: {type: object, description: "Data siswa/guru/orang tua sesuai role"}
-    MateriInput:
+        siswa_id:
+          type: integer
+          title: Siswa Id
+        status_kehadiran:
+          type: string
+          enum:
+          - hadir
+          - sakit
+          - izin
+          - alpa
+          title: Status Kehadiran
+        keterangan:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Keterangan
       type: object
-      required: [mata_pelajaran_id, kelas_id, judul]
+      required:
+      - siswa_id
+      - status_kehadiran
+      title: AbsensiItemIn
+    BankSoalIn:
       properties:
-        mata_pelajaran_id: {type: integer}
-        kelas_id: {type: integer}
-        judul: {type: string}
-        deskripsi: {type: string}
-        file: {type: string, format: binary, description: "Maks 10 MB; PDF, DOCX, JPG, PNG, ZIP"}
-    TugasInput:
+        guru_id:
+          type: integer
+          title: Guru Id
+        mata_pelajaran_id:
+          type: integer
+          title: Mata Pelajaran Id
+        judul:
+          type: string
+          maxLength: 255
+          title: Judul
+        deskripsi:
+          type: string
+          title: Deskripsi
+        file_path:
+          type: string
+          maxLength: 500
+          title: File Path
       type: object
-      required: [mata_pelajaran_id, kelas_id, judul, deadline]
+      required:
+      - guru_id
+      - mata_pelajaran_id
+      - judul
+      - deskripsi
+      - file_path
+      title: BankSoalIn
+    Body_materi_upload_api_materi__materi_id__upload_post:
       properties:
-        mata_pelajaran_id: {type: integer}
-        kelas_id: {type: integer}
-        judul: {type: string}
-        deskripsi: {type: string}
-        deadline: {type: string, format: date-time}
-        file: {type: string, format: binary}
-    NilaiInput:
+        file:
+          type: string
+          format: binary
+          title: File
       type: object
-      required: [siswa_id, mata_pelajaran_id, kelas_id, tahun_ajaran_id, semester, nilai]
+      required:
+      - file
+      title: Body_materi_upload_api_materi__materi_id__upload_post
+    Body_pengumpulan_upload_api_pengumpulan_tugas__pengumpulan_id__upload_post:
       properties:
-        siswa_id: {type: integer}
-        mata_pelajaran_id: {type: integer}
-        kelas_id: {type: integer}
-        tahun_ajaran_id: {type: integer}
-        semester: {type: string, enum: [ganjil, genap]}
-        nilai: {type: number, minimum: 0, maximum: 100}
-        catatan_guru: {type: string}
-        status_lulus: {type: string, enum: [lulus, tidak_lulus]}
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - file
+      title: Body_pengumpulan_upload_api_pengumpulan_tugas__pengumpulan_id__upload_post
+    Body_tugas_upload_api_tugas__tugas_id__upload_post:
+      properties:
+        file:
+          type: string
+          format: binary
+          title: File
+      type: object
+      required:
+      - file
+      title: Body_tugas_upload_api_tugas__tugas_id__upload_post
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    LoginIn:
+      properties:
+        email:
+          type: string
+          title: Email
+        password:
+          type: string
+          title: Password
+      type: object
+      required:
+      - email
+      - password
+      title: LoginIn
+    MateriIn:
+      properties:
+        guru_id:
+          type: integer
+          title: Guru Id
+        mata_pelajaran_id:
+          type: integer
+          title: Mata Pelajaran Id
+        kelas_id:
+          type: integer
+          title: Kelas Id
+        judul:
+          type: string
+          maxLength: 255
+          title: Judul
+        deskripsi:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Deskripsi
+        file_path:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: File Path
+        file_name:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: File Name
+      type: object
+      required:
+      - guru_id
+      - mata_pelajaran_id
+      - kelas_id
+      - judul
+      title: MateriIn
+    NilaiSemesterIn:
+      properties:
+        siswa_id:
+          type: integer
+          title: Siswa Id
+        mata_pelajaran_id:
+          type: integer
+          title: Mata Pelajaran Id
+        guru_id:
+          type: integer
+          title: Guru Id
+        kelas_id:
+          type: integer
+          title: Kelas Id
+        tahun_ajaran_id:
+          type: integer
+          title: Tahun Ajaran Id
+        semester:
+          type: string
+          enum:
+          - ganjil
+          - genap
+          title: Semester
+        nilai:
+          type: number
+          maximum: 100.0
+          minimum: 0.0
+          title: Nilai
+        catatan_guru:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Catatan Guru
+        status_lulus:
+          anyOf:
+          - type: string
+            enum:
+            - lulus
+            - tidak_lulus
+          - type: 'null'
+          title: Status Lulus
+      type: object
+      required:
+      - siswa_id
+      - mata_pelajaran_id
+      - guru_id
+      - kelas_id
+      - tahun_ajaran_id
+      - semester
+      - nilai
+      title: NilaiSemesterIn
+    PembayaranIn:
+      properties:
+        tagihan_id:
+          type: integer
+          title: Tagihan Id
+        orang_tua_id:
+          type: integer
+          title: Orang Tua Id
+        order_id:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Order Id
+        midtrans_transaction_id:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Midtrans Transaction Id
+        snap_token:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Snap Token
+        gross_amount:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Gross Amount
+        payment_type:
+          anyOf:
+          - type: string
+            maxLength: 50
+          - type: 'null'
+          title: Payment Type
+        transaction_status:
+          anyOf:
+          - type: string
+            maxLength: 30
+          - type: 'null'
+          title: Transaction Status
+        fraud_status:
+          anyOf:
+          - type: string
+            maxLength: 30
+          - type: 'null'
+          title: Fraud Status
+        midtrans_response:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Midtrans Response
+        expired_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expired At
+        paid_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Paid At
+      type: object
+      required:
+      - tagihan_id
+      - orang_tua_id
+      title: PembayaranIn
+    PengaturanWebsiteIn:
+      properties:
+        nama_website:
+          type: string
+          maxLength: 255
+          title: Nama Website
+        logo:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Logo
+        favicon:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Favicon
+        hero_title:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Hero Title
+        hero_subtitle:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Hero Subtitle
+        hero_image:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Hero Image
+        nomor_whatsapp:
+          anyOf:
+          - type: string
+            maxLength: 20
+          - type: 'null'
+          title: Nomor Whatsapp
+        email:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Email
+        alamat:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Alamat
+        jam_operasional:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Jam Operasional
+      type: object
+      required:
+      - nama_website
+      title: PengaturanWebsiteIn
+    PengumpulanTugasIn:
+      properties:
+        tugas_id:
+          type: integer
+          title: Tugas Id
+        siswa_id:
+          type: integer
+          title: Siswa Id
+        file_jawaban:
+          type: string
+          maxLength: 500
+          title: File Jawaban
+        file_name:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: File Name
+        waktu_kumpul:
+          type: string
+          format: date-time
+          title: Waktu Kumpul
+        status:
+          type: string
+          enum:
+          - dikumpulkan
+          - terlambat
+          - dinilai
+          title: Status
+        nilai:
+          anyOf:
+          - type: number
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Nilai
+        catatan_guru:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Catatan Guru
+        dinilai_oleh:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Dinilai Oleh
+        dinilai_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Dinilai At
+      type: object
+      required:
+      - tugas_id
+      - siswa_id
+      - file_jawaban
+      - waktu_kumpul
+      - status
+      title: PengumpulanTugasIn
+    RegisterIn:
+      properties:
+        role:
+          type: string
+          title: Role
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        email:
+          type: string
+          title: Email
+        password:
+          type: string
+          title: Password
+        password_confirmation:
+          type: string
+          title: Password Confirmation
+        nis:
+          type: string
+          maxLength: 20
+          minLength: 1
+          title: Nis
+      type: object
+      required:
+      - role
+      - name
+      - email
+      - password
+      - password_confirmation
+      - nis
+      title: RegisterIn
+    ResendOtpIn:
+      properties:
+        email:
+          type: string
+          title: Email
+      type: object
+      required:
+      - email
+      title: ResendOtpIn
+    TagihanStoreIn:
+      properties:
+        siswa_id:
+          type: integer
+          title: Siswa Id
+        jenis:
+          type: string
+          enum:
+          - spp
+          - buku
+          - seragam
+          title: Jenis
+        periode:
+          anyOf:
+          - type: string
+            maxLength: 7
+          - type: 'null'
+          title: Periode
+      type: object
+      required:
+      - siswa_id
+      - jenis
+      title: TagihanStoreIn
+    TagihanUpdateIn:
+      properties:
+        status:
+          type: string
+          enum:
+          - belum
+          - lunas
+          title: Status
+        override_alasan:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Override Alasan
+      type: object
+      required:
+      - status
+      title: TagihanUpdateIn
+    TugasIn:
+      properties:
+        guru_id:
+          type: integer
+          title: Guru Id
+        mata_pelajaran_id:
+          type: integer
+          title: Mata Pelajaran Id
+        kelas_id:
+          type: integer
+          title: Kelas Id
+        judul:
+          type: string
+          maxLength: 255
+          title: Judul
+        deskripsi:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Deskripsi
+        file_path:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: File Path
+        file_name:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: File Name
+        deadline:
+          type: string
+          format: date-time
+          title: Deadline
+      type: object
+      required:
+      - guru_id
+      - mata_pelajaran_id
+      - kelas_id
+      - judul
+      - deadline
+      title: TugasIn
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VerifyOtpIn:
+      properties:
+        email:
+          type: string
+          title: Email
+        code:
+          type: string
+          title: Code
+      type: object
+      required:
+      - email
+      - code
+      title: VerifyOtpIn
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: JWT dari /api/auth/login atau /api/auth/verify-otp.
+servers:
+- url: https://scholanexa.test
+  description: Lingkungan development; seluruh path sudah memakai prefiks /api.

@@ -73,7 +73,12 @@ async def _current_orang_tua(db: AsyncSession, user: User) -> OrangTua | None:
     )
 
 
-async def _teaches_kelas(db: AsyncSession, guru_id: int, kelas_id: int) -> bool:
+async def _teaches_kelas(
+    db: AsyncSession, guru_id: int, kelas_id: int | None
+) -> bool:
+    if kelas_id is None:
+        return False
+
     found = await db.scalar(
         select(Jadwal.id)
         .where(Jadwal.guru_id == guru_id, Jadwal.kelas_id == kelas_id)
@@ -291,6 +296,11 @@ class Query:
             forbidden()
 
         if hari is not None:
+            hari = hari.strip().lower()
+
+            if hari not in HARI_URUT:
+                bad_user_input("Hari tidak valid.")
+
             stmt = stmt.where(Jadwal.hari == hari)
 
         stmt = stmt.order_by(JADWAL_URUT_HARI, Jadwal.jam_mulai)
@@ -466,8 +476,11 @@ class Query:
         if not allowed:
             forbidden()
 
-        kelas = await info.context.loaders.kelas.load(siswa.kelas_id)
-        assert kelas is not None
+        kelas = (
+            await info.context.loaders.kelas.load(siswa.kelas_id)
+            if siswa.kelas_id is not None
+            else None
+        )
         orang_tua_rows = await info.context.loaders.orang_tua_by_siswa.load(
             siswa.id
         )
@@ -476,8 +489,12 @@ class Query:
             siswa_id=siswa.id,
             nis=siswa.nis,
             nama=siswa.nama,
-            kelas=KelasType.from_model(kelas),
-            jadwal=await _jadwal_rows(db, siswa.kelas_id),
+            kelas=KelasType.from_model(kelas) if kelas is not None else None,
+            jadwal=(
+                await _jadwal_rows(db, siswa.kelas_id)
+                if siswa.kelas_id is not None
+                else []
+            ),
             orang_tua=[
                 OrangTuaType(
                     id=row.id,

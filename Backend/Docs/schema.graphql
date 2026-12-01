@@ -5,6 +5,9 @@ type Anak {
   kelas: Kelas
 }
 
+"""Date with time (isoformat)"""
+scalar DateTime
+
 type Guru {
   id: Int!
   nip: String!
@@ -24,6 +27,11 @@ type GuruSaya {
   nama: String!
   nomorTelepon: String
   mataPelajaran: [MataPelajaran!]!
+}
+
+type HapusTugas {
+  id: Int!
+  dihapus: Boolean!
 }
 
 type Jadwal {
@@ -54,6 +62,29 @@ type MataPelajaran {
   namaMapel: String!
 }
 
+type Mutation {
+  simpanNilaiSemester(siswaId: Int!, mataPelajaranId: Int!, tahunAjaranId: Int!, semester: String!, nilai: Float!, catatanGuru: String = null, statusLulus: String = null): NilaiSemester!
+  buatTugas(mataPelajaranId: Int!, kelasId: Int!, judul: String!, deadline: DateTime!, deskripsi: String = null, filePath: String = null, fileName: String = null): Tugas!
+  ubahTugas(tugasId: Int!, mataPelajaranId: Int = null, kelasId: Int = null, judul: String = null, deskripsi: String = null, filePath: String = null, fileName: String = null, deadline: DateTime = null): Tugas!
+  hapusTugas(tugasId: Int!): HapusTugas!
+  beriNilaiTugas(pengumpulanId: Int!, nilai: Float!, catatanGuru: String = null): PengumpulanTugas!
+}
+
+type NilaiSemester {
+  id: Int!
+  siswaId: Int!
+  mataPelajaranId: Int!
+  guruId: Int!
+  kelasId: Int!
+  tahunAjaranId: Int!
+  semester: String!
+  nilai: Float!
+  catatanGuru: String
+  statusLulus: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
 type OrangTua {
   id: Int!
   nama: String!
@@ -66,11 +97,27 @@ type OrangTuaProfil {
   anak: [Anak!]!
 }
 
+type PengumpulanTugas {
+  id: Int!
+  tugasId: Int!
+  siswaId: Int!
+  fileJawaban: String!
+  fileName: String
+  waktuKumpul: DateTime!
+  status: String!
+  nilai: Float
+  catatanGuru: String
+  dinilaiOleh: Int
+  dinilaiAt: DateTime
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
 type ProfilSiswa {
   siswaId: Int!
   nis: String!
   nama: String!
-  kelas: Kelas!
+  kelas: Kelas
   jadwal: [Jadwal!]!
   orangTua: [OrangTua!]!
   alamat: String
@@ -99,6 +146,20 @@ type SiswaRingkas {
   id: Int!
   nis: String!
   nama: String!
+}
+
+type Tugas {
+  id: Int!
+  guruId: Int!
+  mataPelajaranId: Int!
+  kelasId: Int!
+  judul: String!
+  deskripsi: String
+  filePath: String
+  fileName: String
+  deadline: DateTime!
+  createdAt: DateTime
+  updatedAt: DateTime
 }
 
 type User {

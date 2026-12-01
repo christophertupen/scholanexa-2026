@@ -91,82 +91,9 @@ AWS_USE_PATH_STYLE_ENDPOINT=false
 VITE_APP_NAME="${APP_NAME}"
 EOF
 else
-  echo "📄 .env file already exists, overwriting with predefined environment variables..."
-
-  # Overwrite the existing .env file with the required values
-  cat <<EOF > /var/www/html/.env
-APP_NAME="${PROJECT_NAME}"
-APP_ENV=local
-APP_KEY=base64:jU6xg8sp9ia37ypFlTVk1CAFx6MmeXRukO1W987uUzI=
-APP_DEBUG=true
-APP_TIMEZONE='Asia/Jakarta'
-APP_URL="https://${PROJECT_NAME}.test"
-ASSET_URL="https://${PROJECT_NAME}.test"
-DEBUGBAR_ENABLED=false
-ASSET_PREFIX=
-# ASSET_PREFIX=/dev/kit/public example in case deployed inside a folder
-
-APP_LOCALE=en
-APP_FALLBACK_LOCALE=en
-APP_FAKER_LOCALE=en_US
-
-APP_MAINTENANCE_DRIVER=file
-# APP_MAINTENANCE_STORE=database
-
-PHP_CLI_SERVER_WORKERS=4
-
-BCRYPT_ROUNDS=12
-HASH_DRIVER=argon2id
-
-LOG_CHANNEL=stack
-LOG_STACK=single
-LOG_DEPRECATIONS_CHANNEL=null
-LOG_LEVEL=debug
-
-DB_CONNECTION=pgsql
-DB_HOST=db
-DB_PORT=5432
-DB_DATABASE="${PROJECT_NAME}"
-DB_USERNAME="${PROJECT_NAME}"
-DB_PASSWORD=p455w0rd
-
-SESSION_DRIVER=database
-SESSION_LIFETIME=120
-SESSION_ENCRYPT=true
-SESSION_PATH=/
-SESSION_DOMAIN=null
-
-BROADCAST_CONNECTION=log
-FILESYSTEM_DISK=local
-QUEUE_CONNECTION=database
-
-CACHE_STORE=database
-# CACHE_PREFIX=
-
-MEMCACHED_HOST=127.0.0.1
-
-REDIS_CLIENT=phpredis
-REDIS_HOST=127.0.0.1
-REDIS_PASSWORD=null
-REDIS_PORT=6379
-
-MAIL_MAILER=log
-MAIL_SCHEME=null
-MAIL_HOST=127.0.0.1
-MAIL_PORT=2525
-MAIL_USERNAME=null
-MAIL_PASSWORD=null
-MAIL_FROM_ADDRESS="hello@example.com"
-MAIL_FROM_NAME="${APP_NAME}"
-
-AWS_ACCESS_KEY_ID=
-AWS_SECRET_ACCESS_KEY=
-AWS_DEFAULT_REGION=us-east-1
-AWS_BUCKET=
-AWS_USE_PATH_STYLE_ENDPOINT=false
-
-VITE_APP_NAME="${APP_NAME}"
-EOF
+  # Jangan menimpa .env yang sudah ada: nilainya bisa sudah disesuaikan
+  # (mis. kredensial produksi, APP_KEY, atau konfigurasi mail).
+  echo "📄 .env file already exists, keeping the existing configuration."
 fi
 
 # Step 3: Wait for DB connection (host should match DB_HOST in .env)
@@ -198,8 +125,8 @@ if [ ! -d /var/www/html/vendor ]; then
   composer install --no-interaction --prefer-dist --optimize-autoloader
 fi
 
-# Step 5: Generate app key if not already present
-if [ ! -f /var/www/html/storage/oauth-private.key ]; then
+# Step 5: Generate app key hanya bila .env belum punya APP_KEY=base64:...
+if ! grep -q '^APP_KEY=base64:' /var/www/html/.env; then
   echo "🔐 Generating Laravel app key..."
   php artisan key:generate --force
 fi
@@ -214,9 +141,13 @@ chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 echo "🗃️ Running migrations..."
 php artisan migrate --force
 
-# Step 8: Run custom project init command
-echo "🚀 Running project:init..."
-php artisan project:init || true
+# Step 8: Run custom project init command (opt-in agar data dev tidak ter-reset)
+if [ "${RUN_PROJECT_INIT:-false}" = "true" ]; then
+  echo "🚀 Running project:init..."
+  php artisan project:init || true
+else
+  echo "⏭️ Skipping project:init (set RUN_PROJECT_INIT=true untuk menjalankannya)."
+fi
 
 # Step 9: Create storage symbolic link
 echo "🔗 Creating storage link..."
