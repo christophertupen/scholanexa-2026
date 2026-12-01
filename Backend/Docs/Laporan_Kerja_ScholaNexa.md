@@ -1,27 +1,28 @@
 # LAPORAN KERJA ScholaNexa
 
-**Rekapitulasi pekerjaan pengembangan: Alignment ERD → Laravel, Backend API Mobile, Registrasi/OTP, dan Perbaikan Startup**
+**Rekapitulasi pekerjaan pengembangan: Alignment ERD → Laravel, Backend API Mobile, Registrasi/OTP, Perbaikan Startup, dan GraphQL**
 
 | Informasi | Keterangan |
 |---|---|
 | **Proyek** | ScholaNexa — Sistem Akademik untuk Anak SMA/K |
 | **Dokumen** | Laporan Kerja (Development Log) |
-| **Periode** | 20 November 2026 – 29 November 2026 |
-| **Cakupan** | Laravel (web/panel), FastAPI (API mobile), registrasi/OTP, sesi JWT, Dokumen BRD/PRD/OpenAPI |
-| **Dokumen terkait** | `Docs/BRD_Pemob_final.md`, `Docs/PRD_Final.md`, `Docs/openapi.yaml`, `ERD/CATATAN-ALIGNMENT.md` |
-| **Pembaruan terakhir** | 29 November 2026 — perbaikan startup FastAPI, healthcheck, registrasi/OTP, sesi JWT, dan validasi menyeluruh |
+| **Periode** | 20 November 2026 – 1 Desember 2026 |
+| **Cakupan** | Laravel (web/panel), FastAPI (API mobile), registrasi/OTP, sesi JWT, GraphQL baca, Dokumen BRD/PRD/OpenAPI |
+| **Dokumen terkait** | `Docs/BRD_Pemob_final.md`, `Docs/PRD_Final.md`, `Docs/openapi.yaml`, `Docs/schema.graphql`, `Docs/Gantt Chart ScholaNexa.html`, `ERD/CATATAN-ALIGNMENT.md` |
+| **Pembaruan terakhir** | 1 Desember 2026 — GraphQL baca/auth selesai, penyesuaian lanjutan, persiapan mutation, dan pemetaan progres terhadap Gantt Chart |
 
 ---
 
 ## 1. Ringkasan Eksekutif
 
-Pekerjaan dilakukan dalam tiga fase:
+Pekerjaan dilakukan dalam empat fase:
 
 1. **Fase 1 (20 Nov 2026)** — Menyelaraskan seluruh lapisan Laravel (migration, seeder, model, Filament resource, policy, service, REST API, test) dengan kelima diagram ERD. Hasil: 23 tabel domain terverifikasi, 22 Filament resource, 25 policy, 4 service, 9 controller API, 19 seeder, dan seluruh suite test lulus.
 2. **Fase 2 (23 Nov 2026)** — Menambahkan backend **FastAPI** untuk aplikasi mobile, memindahkan database dari **MariaDB ke PostgreSQL 16**, mengganti hashing password ke **argon2id**, merapikan route `/api/` lewat nginx, serta menyusun dokumen **BRD**, **PRD**, dan spesifikasi **OpenAPI**.
 3. **Fase 3 (28–29 Nov 2026)** — Menambahkan **registrasi publik + verifikasi OTP**, **sesi JWT dengan `jti` dan tabel `api_sessions`**, pencabutan token saat logout, pembatasan role di API mobile, pencatatan log aktivitas, **healthcheck FastAPI**, serta validasi ulang menyeluruh (pytest, Laravel test, Pint, `cek_login.sh`, dan alur registrasi nyata lewat Mailpit).
+4. **Fase 4 (30 Nov–1 Des 2026)** — Menambahkan endpoint **GraphQL** `/api/graphql` untuk kebutuhan baca aplikasi mobile: `ping`, `me` per role, `jadwal`, `kelasDiampu`, `siswaPerKelas`, `guruSaya`, `daftarMataPelajaran`, dan `profilSiswa`, dengan otorisasi per resolver, **DataLoader anti-N+1**, batas kedalaman kueri, dan ekspor skema. Persiapan mutation nilai/tugas juga sudah dimulai (baca service Laravel, migration, dan endpoint REST).
 
-Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (Laravel) untuk admin/akademik, dan API REST (FastAPI) untuk kebutuhan mobile siswa/guru/orang tua.
+Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (Laravel) untuk admin/akademik, dan API REST + GraphQL (FastAPI) untuk kebutuhan mobile siswa/guru/orang tua.
 
 ---
 
@@ -45,6 +46,10 @@ Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (L
 | 29 Nov 2026 | Sesi JWT | Klaim `jti`, tabel `api_sessions`, logout mencabut token |
 | 29 Nov 2026 | Perbaikan startup | Endpoint memakai `DbSession`; healthcheck FastAPI; nginx menunggu sehat |
 | 29 Nov 2026 | Validasi menyeluruh | pytest 4, Laravel 21, Pint 243 file, cek_login PASS 20/FAIL 0, alur registrasi a–f |
+| 30 Nov 2026 | GraphQL baca + autentikasi | `/api/graphql`, `me` per role, query akademik, DataLoader, tes 30 lulus |
+| 1 Des 2026 | Penyesuaian GraphQL | Urutan hari kronologis, `kelas` seragam objek, validasi `siswaId` guru |
+| 1 Des 2026 | Persiapan mutation | Baca `NilaiSemesterService`, migration, endpoint REST nilai/tugas; mutation belum diimplementasikan |
+| 1 Des 2026 | Pemetaan Gantt | Progres per item Gantt, posisi iterasi, dan sisa pekerjaan (bagian 7) |
 
 ---
 
@@ -320,7 +325,214 @@ Nilai enum/CHECK yang dipakai sudah diverifikasi di PostgreSQL: `purpose='regist
 
 ---
 
-## 6. Keputusan Penting
+## 6. Fase 4 — GraphQL Baca, Autentikasi, dan Persiapan Mutation (30 Nov–1 Des 2026)
+
+### 6.1 Ringkasan
+
+Endpoint GraphQL ditambahkan di **`/api/graphql`** (POST) dan memakai jalur autentikasi yang sama dengan REST (`app/security.py::authenticate_token`). GraphQL hanya untuk role mobile: **`guru`, `siswa`, `orang_tua`**; role `admin`/`akademik` ditolak `FORBIDDEN`. Tanpa login menghasilkan `UNAUTHENTICATED`. GraphiQL dikontrol env `GRAPHQL_IDE` (default `false`) dan kedalaman kueri dibatasi 8.
+
+Error diseragamkan lewat `extensions.code`: `UNAUTHENTICATED`, `FORBIDDEN`, `BAD_USER_INPUT`, tanpa detail internal/stack trace.
+
+### 6.2 Query yang tersedia
+
+| Query | Role | Perilaku |
+|---|---|---|
+| `ping` | publik | Health check, mengembalikan `"pong"` |
+| `me` | semua role mobile | Identitas + profil sesuai role (`siswa`, `guru`, `orangTua`) |
+| `jadwal(hari?, siswaId?)` | semua role mobile | Siswa: jadwal kelasnya; guru: jadwal mengajarnya; orang tua: `siswaId` wajib dan harus anak tertaut `active` |
+| `kelasDiampu` | guru | Kelas dari jadwal guru + mata pelajaran yang diajar |
+| `siswaPerKelas(kelasId, limit=50, offset=0)` | guru | Hanya kelas yang diajar; `limit` dipangkas 1–100; field `id, nis, nama` |
+| `guruSaya` | guru | Profil guru + mapel dari `guru_mata_pelajaran` |
+| `daftarMataPelajaran` | semua role mobile | Seluruh mata pelajaran |
+| `profilSiswa(siswaId)` | semua role mobile | Siswa sendiri, orang tua tertaut, atau guru yang mengajar di kelasnya; `alamat`/`nomorTelepon` hanya untuk siswa itu sendiri |
+
+Relasi `mataPelajaran`, `kelas`, `guru`, dan `orangTua` dimuat lewat **DataLoader** per request. Model SQLAlchemy memakai `relationship(lazy="raise")`, sehingga akses lazy tidak mungkin tanpa sengaja.
+
+### 6.3 Otorisasi per resolver
+
+- **Siswa**: hanya data dan jadwal kelasnya; `profilSiswa` selain dirinya sendiri → `FORBIDDEN`.
+- **Orang tua**: `jadwal` tanpa `siswaId` → `BAD_USER_INPUT`; `siswaId` yang bukan anak tertaut `active` → `FORBIDDEN`; field sensitif anak selalu `null`.
+- **Guru**: `jadwal` hanya jadwal mengajarnya; `kelasDiampu`, `siswaPerKelas`, `guruSaya` hanya miliknya; `profilSiswa` hanya siswa di kelas yang diajar; `jadwal(siswaId)` memvalidasi siswa berada di kelas yang diajar.
+- **Role lain / tanpa login**: `FORBIDDEN` / `UNAUTHENTICATED`.
+
+### 6.4 Anti-N+1
+
+`app/gql/loaders.py` menyediakan DataLoader untuk kelas, guru, mata pelajaran, orang tua per siswa, dan mapel per guru. Hasil ukur tes: **24 baris jadwal → 7 kueri SQL** (batas yang ditulis di tes: 15). Tanpa batching, setiap jadwal akan memicu kueri relasi sendiri.
+
+### 6.5 Penyesuaian lanjutan (1 Des 2026)
+
+1. **Urutan hari kronologis** — `ORDER BY` memakai ekspresi `CASE` (`senin`=1 … `minggu`=7), bukan alfabetis. Diterapkan pada resolver `jadwal` dan jadwal di `profilSiswa`.
+2. **Bentuk `kelas` seragam** — semua field `kelas` kini berupa objek `Kelas { id namaKelas tingkat }`: `me.siswa.kelas`, `me.orangTua.anak.kelas`, `profilSiswa.kelas`, `jadwal.kelas`, dan `kelasDiampu.kelas`. Untuk `me`, kelas dimuat lewat DataLoader.
+3. **Validasi `siswaId` untuk guru** — bila guru mengisi `siswaId`, siswa harus ada dan berada di kelas yang diajar; selain itu `FORBIDDEN`. Jadwal yang dikembalikan tetap jadwal mengajar guru.
+
+### 6.6 Berkas yang diubah/dibuat
+
+| Berkas | Status | Isi |
+|---|---|---|
+| `fastapi/app/gql/context.py` | diubah | `GqlContext` + DataLoader per request |
+| `fastapi/app/gql/loaders.py` | baru | DataLoader kelas, guru, mapel, orang tua, mapel-per-guru |
+| `fastapi/app/gql/errors.py` | baru | Helper error `FORBIDDEN` / `BAD_USER_INPUT` |
+| `fastapi/app/gql/permissions.py` | baru | `IsAuthenticated`, `HasRole`, `HasRole.for_roles` |
+| `fastapi/app/gql/queries.py` | diubah | Seluruh query akademik + otorisasi |
+| `fastapi/app/gql/schema.py` | diubah | Skema + `QueryDepthLimiter(max_depth=8)` |
+| `fastapi/app/gql/types/*.py` | diubah/baru | Tipe `User`, `Guru`, `Siswa`, `Kelas`, `Jadwal`, `MataPelajaran`, `OrangTua` |
+| `fastapi/app/main.py`, `app/security.py`, `requirements.txt`, `.env.example` | diubah | Fondasi GraphQL (belum di-commit) |
+| `fastapi/tests/test_graphql.py` | baru | 8 tes GraphQL dasar |
+| `fastapi/tests/test_graphql_queries.py` | baru | 9 tes query akademik + N+1 + limit |
+| `Docs/schema.graphql` | baru | Hasil `strawberry export-schema` (112 baris) |
+
+REST, auth, model, tabel, nginx, Laravel, dan tes lama tidak diubah.
+
+### 6.7 Hasil verifikasi Fase 4
+
+| Perintah / skenario | Hasil |
+|---|---|
+| `docker compose exec -T fastapi pytest -q` | **30 passed** |
+| `bash Docs/cek_login.sh` | **PASS 20, FAIL 0, INFO 1**, exit 0 |
+| `bash Docs/cek_registrasi.sh` | **PASS 41, FAIL 0, INFO 1**, exit 0 |
+| Kueri nyata `guru1` | `me`, `jadwal`, `kelasDiampu`, `siswaPerKelas`, `guruSaya`, `daftarMataPelajaran` berhasil |
+| Kueri nyata `siswa1` | `me.siswa.kelas` objek, jadwal urut `senin → jumat`, `profilSiswa` sendiri berhasil |
+| Kueri nyata `orangtua1` | `me.orangTua.anak.kelas` objek, `jadwal(siswaId: 1)` berhasil, field sensitif `null` |
+| Uji N+1 | **24 jadwal → 7 kueri SQL** (batas tes 15) |
+| Ekspor skema | `strawberry export-schema app.gql.schema:schema` → `Docs/schema.graphql` 112 baris |
+
+Catatan lingkungan: CLI `strawberry` membutuhkan paket `typer`, `libcst`, dan `rich`. Ketiganya dipasang sementara **di dalam container** untuk ekspor skema dan **tidak** ditambahkan ke `requirements.txt`.
+
+### 6.8 Persiapan mutation nilai/tugas (belum diimplementasikan)
+
+Bagian ini adalah **temuan persiapan**, bukan pekerjaan yang sudah selesai. Mutation belum ditulis.
+
+**Aturan bisnis Laravel (`NilaiSemesterService::simpan`)** — satu transaksi DB:
+
+1. Tentukan `isNew` (record baru atau update).
+2. Ambil `before` hanya untuk key yang ada di data (record lama), lalu `fill()` dan `save()`.
+3. Ambil `after` hanya untuk key yang ada di data.
+4. Bandingkan `(string) old !== (string) value`; selisih dicatat sebagai `perubahan[key] = {lama, baru}`.
+5. Tulis `NilaiSemesterRiwayat`:
+   - record baru: `aksi='dibuat'`, `perubahan={"data":{"lama":null,"baru":after}}`;
+   - record lama: `aksi='diubah'`, `perubahan` = diff (atau `[]` bila tidak ada perubahan).
+6. `diubah_oleh` = id user pelaku; `created_at` = waktu sekarang.
+
+**Validasi Laravel (`NilaiSemesterController::validated`)**:
+
+- `siswa_id`, `mata_pelajaran_id`, `guru_id`, `kelas_id`, `tahun_ajaran_id` wajib dan harus ada.
+- `semester` ∈ `ganjil|genap`; `nilai` numerik 0–100; `catatan_guru` nullable string; `status_lulus` ∈ `lulus|tidak_lulus` atau null.
+
+**Kolom persis dari migration**:
+
+| Tabel | Kolom / constraint |
+|---|---|
+| `nilai_semester` | `siswa_id`, `mata_pelajaran_id`, `guru_id`, `kelas_id`, `tahun_ajaran_id`, `semester` enum(`ganjil`,`genap`), `nilai` decimal(5,2), `catatan_guru` text nullable, `status_lulus` enum(`lulus`,`tidak_lulus`) nullable, timestamps; **unique** (`siswa_id`,`mata_pelajaran_id`,`semester`,`tahun_ajaran_id`) |
+| `nilai_semester_riwayat` | `nilai_semester_id`, `diubah_oleh` (FK users), `aksi` enum(`dibuat`,`diubah`), `perubahan` JSON nullable, `created_at` |
+| `tugas` | `guru_id`, `mata_pelajaran_id`, `kelas_id`, `judul`, `deskripsi` nullable, `file_path` (500) nullable, `file_name` nullable, `deadline` datetime, timestamps |
+| `pengumpulan_tugas` | `tugas_id`, `siswa_id`, `file_jawaban` (500), `file_name` nullable, `waktu_kumpul` datetime, `status` enum(`dikumpulkan`,`terlambat`,`dinilai`), `nilai` decimal(5,2) nullable, `catatan_guru` nullable, `dinilai_oleh` nullable (FK users), `dinilai_at` nullable, timestamps; **unique** (`tugas_id`,`siswa_id`) |
+
+**Temuan REST FastAPI**:
+
+- **REST FastAPI untuk nilai SUDAH mencatat riwayat.** `POST /api/nilai-semester` menulis `aksi='dibuat'` dan `PATCH/PUT` menulis `aksi='diubah'` beserta diff, dalam satu `_commit`. Jadi tidak ada temuan "riwayat tidak tercatat".
+- Perbedaan yang harus disesuaikan di GraphQL: REST `POST` selalu **membuat baris baru** (tidak upsert berdasarkan unique key), dan `guru_id`/`kelas_id` dikirim dari payload. GraphQL harus **upsert** berdasarkan (`siswa`,`mapel`,`semester`,`tahun ajaran`) serta menurunkan `guru_id` dari pelaku dan `kelas_id` dari siswa.
+- REST tugas/pengumpulan **tidak memeriksa kepemilikan guru** dan **tidak menolak deadline lampau**. GraphQL wajib menambahkan pemeriksaan itu.
+- REST pengumpulan memakai `status` enum; saat memberi nilai, GraphQL perlu mengisi `dinilai_oleh`, `dinilai_at`, dan `status='dinilai'` (asumsi, mengikuti enum yang tersedia).
+- `nilai_semester.guru_id` dan `kelas_id` **NOT NULL**, sedangkan input GraphQL yang diminta tidak memuat keduanya; resolver harus mengisinya.
+
+### 6.9 Langkah berikutnya (belum dikerjakan)
+
+1. Buat input type dan mutation di `app/gql/`:
+   - `simpanNilaiSemester` (upsert + riwayat dalam satu transaksi),
+   - `buatTugas` / `ubahTugas` / `hapusTugas`,
+   - `beriNilaiTugas`.
+2. Tambahkan otorisasi per resolver: hanya guru, hanya mapel/kelas yang diajar, siswa anggota kelas, tugas milik guru.
+3. Tambahkan validasi `BAD_USER_INPUT`, `NOT_FOUND`, `FORBIDDEN` tanpa detail internal.
+4. Tulis tes baru (DB test terpisah) untuk riwayat, batas nilai 0–100, kepemilikan, role, atomisitas transaksi, deadline, dan `beriNilaiTugas`.
+5. Jalankan `pytest`, `cek_login.sh`, `cek_registrasi.sh`, dan `php artisan test`.
+6. Uji mutation nyata dengan token `guru1` dan `siswa1`, lalu perbarui `Docs/schema.graphql`.
+7. Pastikan `git status --short` hanya menyentuh `app/gql`, `tests`, dan `Docs/schema.graphql`. **Jangan commit.**
+
+---
+
+## 7. Pemetaan Gantt Chart & Posisi Iterasi
+
+### 7.1 Acuan
+
+File acuan: **`Docs/Gantt Chart ScholaNexa.html`**. Isinya: estimasi **22 minggu** mulai **Senin, 23 November 2026**, dengan **Fase 0**, **Iterasi 1–5**, **Stabilisasi MVP**, dan **Rilis**:
+
+| Fase / Iterasi | Minggu | Fokus |
+|---|---|---|
+| Fase 0 – Persiapan & desain | M1–2 | Setup Docker/Laravel/Filament/Flutter/Git, wireframe, ERD, migrasi, spesifikasi API |
+| Iterasi 1 – Autentikasi, master data, fondasi mobile | M3–6 | Registrasi/OTP/login, REST + token + role, user/role, master data, jadwal, fondasi Flutter |
+| Iterasi 2 – Pembelajaran inti | M7–9 | Materi, tugas + pengumpulan + penilaian, nilai semester + riwayat, UI Flutter |
+| Iterasi 3 – Pembayaran online (Midtrans) | M10–12 | Tagihan/pembayaran, integrasi Midtrans, webhook + signature, uji sandbox |
+| Stabilisasi MVP | M13–14 | Integration test, bug fixing, UAT internal; **rilis MVP v1.0** |
+| Iterasi 4 – Penyempurnaan akademik & UX | M15–18 | Lupa password, biaya sekolah, absensi, bank soal, log aktivitas, beranda, profil ganti email |
+| Iterasi 5 – Konfigurasi & pelaporan | M19–20 | Pengaturan website, pelaporan & monitoring |
+| Rilis & penutupan | M21–22 | Regression/security test, deploy, backup, SMTP produksi, APK/IPA, UAT final; **go-live v1.1** |
+
+### 7.2 Posisi kalender vs progres nyata
+
+- **Secara kalender (1 Des 2026)**: kita berada di **Minggu 2 dari 22**, yaitu **Fase 0 – Persiapan & desain** (M1–2). Iterasi 1 baru dijadwalkan mulai **Minggu 3 (7 Des 2026)**.
+- **Secara progres fitur backend**: kita sudah **melewati Fase 0** dan **sebagian besar backend Iterasi 1–2**. Yang belum mengikuti jadwal adalah **Flutter** (folder `Mobile/` masih kosong), **Midtrans**, dan beberapa item Iterasi 4–5.
+- **Kesimpulan**: jadwal Gantt masih di Fase 0, tetapi realisasi backend setara **akhir Iterasi 2 (tanpa Flutter dan tanpa mutation GraphQL)**. Iterasi berikutnya yang paling menentukan adalah **menyelesaikan GraphQL mutation (Iterasi 2)** lalu **Flutter (Iterasi 1–2)**.
+
+### 7.3 Status per item Gantt
+
+| Fase / Iterasi | Item Gantt | Status | Bukti / catatan |
+|---|---|---|---|
+| Fase 0 | Setup Docker, Laravel, Filament, Flutter, Git | **Sebagian** | Docker, Laravel, Filament, Git ada; `Mobile/` kosong (Flutter belum) |
+| Fase 0 | Wireframe & UI/UX (mobile + web) | **Belum terverifikasi** | Tidak ada artefak wireframe di repo; PRD/BRD ada |
+| Fase 0 | ERD final, migrasi DB, spesifikasi API | **Selesai** | `ERD/CATATAN-ALIGNMENT.md`, migration, `Docs/openapi.yaml` |
+| Iterasi 1 | Registrasi, OTP email, login/logout | **Selesai** | FastAPI + Mailpit; `cek_registrasi.sh` PASS 41 |
+| Iterasi 1 | REST API + token + otorisasi role | **Selesai** | JWT (bukan Sanctum), `require_roles`; `cek_login.sh` PASS 20 |
+| Iterasi 1 | Manajemen user & role (Admin) | **Selesai** | `UserResource`, `Role`, policy |
+| Iterasi 1 | Master data TU: siswa, guru, ortu, kelas, mapel | **Selesai** | Model, seeder, Filament resource |
+| Iterasi 1 | Jadwal + validasi bentrok | **Selesai** | `JadwalService::cekBentrok` + `JadwalValidationTest` |
+| Iterasi 1 | Fondasi Flutter: navigasi, tema, token, auth | **Belum** | `Mobile/` kosong |
+| Iterasi 1 | Testing & perbaikan Iterasi 1 | **Sebagian** | pytest 30, Laravel 21; Flutter belum ada |
+| Iterasi 2 | Materi (unggah/lihat/unduh) | **Selesai (REST)** | `materi` REST + Filament; unduh berkas belum di FastAPI |
+| Iterasi 2 | Tugas, pengumpulan file, penilaian tugas | **Sebagian** | REST selesai; GraphQL mutation belum |
+| Iterasi 2 | Nilai semester, catatan guru, status lulus + riwayat | **Sebagian** | REST + riwayat selesai; GraphQL mutation belum |
+| Iterasi 2 | UI Flutter siswa, guru, orang tua | **Belum** | `Mobile/` kosong |
+| Iterasi 2 | Testing & perbaikan Iterasi 2 | **Sebagian** | 30 tes FastAPI, 21 tes Laravel |
+| Iterasi 3 | Tagihan & riwayat pembayaran + override | **Selesai** | REST/Filament `Tagihan`, `TransaksiPembayaran` |
+| Iterasi 3 | Integrasi Midtrans + WebView Flutter | **Belum** | Hanya kolom `midtrans_transaction_id`/`midtrans_response` |
+| Iterasi 3 | Webhook Midtrans + validasi signature | **Belum** | Belum ada endpoint webhook |
+| Iterasi 3 | Uji sandbox Midtrans end-to-end | **Belum** | — |
+| Stabilisasi MVP | Integration test, bug fixing, UAT internal | **Belum** | — |
+| Iterasi 4 | Lupa password via email | **Belum** | Tidak ada endpoint forgot/reset |
+| Iterasi 4 | Manajemen biaya sekolah | **Selesai** | `BiayaSekolahResource` |
+| Iterasi 4 | Absensi (guru input, siswa/ortu lihat) | **Selesai (backend)** | REST + Filament; UI mobile belum |
+| Iterasi 4 | Bank soal kelas 12 | **Selesai (backend)** | REST + Filament; UI mobile belum |
+| Iterasi 4 | Log aktivitas pengguna | **Selesai** | `activity_log`, widget log |
+| Iterasi 4 | Beranda 3 role mobile + dashboard Admin/TU | **Sebagian** | Dashboard Filament ada; beranda mobile belum |
+| Iterasi 4 | Profil: ganti email dengan OTP | **Belum** | Belum ada endpoint |
+| Iterasi 4 | Testing & perbaikan Iterasi 4 | **Sebagian** | Backend saja |
+| Iterasi 5 | Pengaturan website (logo, hero, kontak) | **Selesai** | REST + Filament |
+| Iterasi 5 | Pelaporan & monitoring | **Belum** | Belum ada modul laporan |
+| Rilis | Regression & security test | **Belum** | — |
+| Rilis | Deploy Docker, backup, SMTP produksi | **Belum** | Baru lingkungan dev/Mailpit |
+| Rilis | Build APK/IPA & publikasi store | **Belum** | Flutter belum ada |
+| Rilis | UAT final & dokumentasi | **Sebagian** | BRD/PRD/OpenAPI/laporan ada, UAT belum |
+
+### 7.4 Sisa pekerjaan berdasarkan catatan terakhir
+
+Urutan prioritas yang disarankan:
+
+1. **Selesaikan mutation GraphQL nilai/tugas** (Iterasi 2) — input type, `simpanNilaiSemester` + riwayat, `buatTugas/ubahTugas/hapusTugas`, `beriNilaiTugas`, tes, ekspor skema. Rencana rinci ada di bagian 6.9.
+2. **Flutter fondasi + layar auth** (Iterasi 1), lalu **layar siswa/guru/orang tua** (Iterasi 2).
+3. **Midtrans** (Iterasi 3): integrasi, webhook + validasi signature, uji sandbox.
+4. **Iterasi 4 yang belum**: lupa password, beranda mobile 3 role, profil ganti email dengan OTP.
+5. **Iterasi 5**: pelaporan & monitoring.
+6. **Rilis**: regression/security test, deploy + backup + SMTP produksi, build APK/IPA, UAT final.
+
+### 7.5 Penyimpangan dari Gantt yang perlu dicatat
+
+- Gantt menyebut **token Sanctum**; implementasi memakai **JWT + `api_sessions`**.
+- Gantt menempatkan Flutter paralel sejak Iterasi 1; saat ini **belum dimulai**.
+- Gantt menempatkan Midtrans di Iterasi 3; saat ini baru tersedia **kolom dan CRUD pembayaran**, belum ada integrasi/webhook.
+- Beberapa item Iterasi 4–5 (absensi, bank soal, biaya sekolah, pengaturan website, log aktivitas) sudah selesai lebih awal di backend, tetapi belum punya UI mobile.
+
+---
+
+## 8. Keputusan Penting
 
 1. **ERD sebagai acuan tunggal** — selisih dengan kode diselesaikan ke arah ERD, bukan sebaliknya.
 2. **`aksi` bukan `aksis`** — ERD 3 salah ketik; kolom riwayat tetap `aksi` enum(`dibuat`,`diubah`) tanpa `catatan_guru`.
@@ -333,9 +545,9 @@ Nilai enum/CHECK yang dipakai sudah diverifikasi di PostgreSQL: `purpose='regist
 
 ---
 
-## 7. Temuan & Selisih yang Perlu Ditindaklanjuti
+## 9. Temuan & Selisih yang Perlu Ditindaklanjuti
 
-Tabel ini diperbarui 29 Nov 2026. Kolom **Status** menandai temuan yang sudah tertutup pada Fase 3.
+Tabel ini diperbarui 1 Desember 2026. Kolom **Status** menandai temuan yang sudah tertutup pada Fase 3.
 
 | # | Temuan | Status 29 Nov 2026 | Dampak / saran |
 |---|---|---|---|
@@ -352,11 +564,16 @@ Tabel ini diperbarui 29 Nov 2026. Kolom **Status** menandai temuan yang sudah te
 | 11 | SMTP hanya diuji ke Mailpit lokal | **Belum** | Pengiriman SMTP eksternal/TLS produksi belum diverifikasi |
 | 12 | `php` entrypoint menjalankan `project:init` (`migrate:fresh --seed`) setiap container start | **Belum** — perilaku lama | Setiap `docker compose up`/restart `php` menghapus data dev, termasuk akun hasil registrasi |
 | 13 | `Docs/cek_login.sh` belum memuat alur registrasi penuh | **Belum** | Register → baca OTP Mailpit → verify → `/me` masih diuji terpisah dengan curl |
+| 14 | GraphQL baru menyediakan operasi baca; mutation nilai/tugas belum ada | **Belum** — persiapan sudah dilakukan (lihat bagian 6.8–6.9) | Implementasikan mutation dengan aturan bisnis yang sama seperti `NilaiSemesterService` dan tambahkan tes |
 
 ---
 
-## 8. Status Pekerjaan
+## 10. Status Pekerjaan
 
+> Catatan istilah: "Fase 1–4" di laporan ini adalah fase kerja internal. Gantt Chart memakai istilah **Fase 0 + Iterasi 1–5 + Stabilisasi + Rilis**; pemetaannya ada di bagian 7.
+
+- **Posisi Gantt (1 Des 2026)**: kalender **Minggu 2 dari 22 (Fase 0)**; realisasi backend setara **akhir Iterasi 2** tanpa Flutter dan tanpa mutation GraphQL.
+- **Iterasi berikutnya**: selesaikan **GraphQL mutation (Iterasi 2)** → **Flutter (Iterasi 1–2)** → **Midtrans (Iterasi 3)**.
 - **Fase 1 (ERD → Laravel)**: selesai dan tervalidasi penuh pada 20 Nov 2026 (migrate/seed, `project:init`, test, Pint).
 - **Fase 2 (FastAPI + dokumen + PostgreSQL)**: selesai; diverifikasi ulang pada 29 Nov 2026 setelah Docker tersedia.
 - **Fase 3 (registrasi/OTP + sesi JWT + perbaikan startup)**: selesai dan tervalidasi pada 29 Nov 2026.
@@ -364,12 +581,17 @@ Tabel ini diperbarui 29 Nov 2026. Kolom **Status** menandai temuan yang sudah te
   - `cek_login.sh` **PASS 20, FAIL 0, INFO 1**, exit 0.
   - Alur registrasi nyata a–f lulus (register → OTP Mailpit → verify → token → `/me` → kode dipakai ulang ditolak; 3 salah lalu kode benar → 429; resend 429/200 generik; validasi role/password/NIS).
   - Akun uji sudah dibersihkan; database kembali 13 akun demo + 2 siswa tanpa akun.
-- **Belum di-commit**: seluruh perubahan masih berupa working tree (commit terakhir proyek: `ad13002` — Initial commit).
-- **Belum tertangani**: temuan berstatus **Belum** pada bagian 7.
+- **Fase 4 (GraphQL baca + autentikasi)**: selesai dan tervalidasi pada 1 Des 2026.
+  - `pytest` **30 passed**; `cek_login.sh` **PASS 20/FAIL 0**; `cek_registrasi.sh` **PASS 41/FAIL 0**.
+  - Query nyata `guru1`, `siswa1`, dan `orangtua1` berhasil; N+1 **24 jadwal → 7 kueri**; `Docs/schema.graphql` 112 baris.
+  - Penyesuaian lanjutan selesai: urutan hari kronologis, `kelas` seragam objek, validasi `siswaId` guru.
+- **Fase 4 (mutation nilai/tugas)**: **belum diimplementasikan**. Yang sudah dilakukan baru persiapan: membaca `NilaiSemesterService`, migration, model, dan endpoint REST nilai/tugas. Rencana kerja ada di bagian 6.9.
+- **Belum di-commit**: seluruh perubahan masih berupa working tree (commit terakhir: `afdfe12 Push update fastapi`).
+- **Belum tertangani**: temuan berstatus **Belum** pada bagian 9 dan mutation pada bagian 6.9.
 
 ---
 
-## 9. Cara Menjalankan & Memvalidasi
+## 11. Cara Menjalankan & Memvalidasi
 
 > **Peringatan:** entrypoint `php` menjalankan `project:init` (`migrate:fresh --seed`). Setiap `docker compose up` atau restart container `php` **menghapus seluruh data dev**, termasuk akun hasil registrasi. Jangan jalankan bila data dev masih dibutuhkan.
 
@@ -390,6 +612,7 @@ docker compose exec -T fastapi pytest -q
 
 # 4. Uji login/token/logout/akun nonaktif lewat HTTPS
 bash Docs/cek_login.sh
+bash Docs/cek_registrasi.sh
 
 # 5. Cek skema database (harus decimal(5,2) untuk kolom nilai)
 docker compose exec -T db psql -U scholanexa -d scholanexa \
@@ -401,7 +624,17 @@ curl -k -X POST https://localhost/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"guru1@scholanexa.test","password":"password"}'
 
-# 7. Mailpit (email OTP) — buka http://localhost:8025
+# 7. GraphQL baca (token dari login di atas)
+curl -k https://localhost/api/graphql \
+  -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer <TOKEN>" \
+  -d '{"query":"{ me { id name role } jadwal { hari kelas { namaKelas } mataPelajaran { namaMapel } } }"}'
+
+# 8. Ekspor ulang skema GraphQL (butuh paket CLI strawberry: typer, libcst, rich)
+docker compose exec -T fastapi strawberry export-schema app.gql.schema:schema \
+  > Docs/schema.graphql
+
+# 9. Mailpit (email OTP) — buka http://localhost:8025
 #    Alur registrasi manual:
 #    POST /api/auth/register  -> ambil OTP di Mailpit -> POST /api/auth/verify-otp
 ```

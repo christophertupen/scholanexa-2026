@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gantt Chart ScholaNexa</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f6f7f4;--surface:#fff;--ink:#1d2a2a;--muted:#5d6b6b;--line:#dde2de;
+--c0:#6b7b8c;--c1:#1f7a6d;--c2:#2f6fb0;--c3:#c27a1a;--c4:#7a4fa3;--c5:#b04a5a;--c6:#3d3d3d}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a1a;--surface:#1a2424;--ink:#e6eeee;--muted:#9fb0b0;--line:#2c3939;
+--c0:#8c9cad;--c1:#3fb5a3;--c2:#5b9be0;--c3:#e0a040;--c4:#a97fd6;--c5:#e07a8a;--c6:#b8c4c4}}
+:root[data-theme="dark"]{--bg:#121a1a;--surface:#1a2424;--ink:#e6eeee;--muted:#9fb0b0;--line:#2c3939;--c0:#8c9cad;--c1:#3fb5a3;--c2:#5b9be0;--c3:#e0a040;--c4:#a97fd6;--c5:#e07a8a;--c6:#b8c4c4}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;line-height:1.45}
+main{max-width:1200px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.5rem;margin:0 0 4px}
+p.sub{margin:0 0 16px;color:var(--muted);font-size:.92rem;max-width:70ch}
+.wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.g{display:grid;min-width:1000px;grid-template-columns:260px repeat(22,minmax(34px,1fr))}
+.g>div{border-bottom:1px solid var(--line);font-size:.8rem;min-height:30px;display:flex;align-items:center}
+.h{position:sticky;top:0;background:var(--surface);font-weight:600;justify-content:center;flex-direction:column;border-left:1px solid var(--line);font-size:.7rem!important;color:var(--muted)}
+.h b{color:var(--ink);font-size:.78rem}
+.n{padding:0 10px;position:sticky;left:0;background:var(--surface);z-index:2}
+.ph{grid-column:1/-1;background:var(--bg);font-weight:700;padding:0 10px;font-size:.82rem!important}
+.ph span{font-weight:400;color:var(--muted);margin-left:8px}
+.cell{border-left:1px solid var(--line);position:relative}
+.bar{position:absolute;left:2px;right:2px;height:16px;border-radius:4px}
+.ms{grid-column:1/-1;padding:0 10px;color:var(--c5);font-weight:600}
+.leg{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0;font-size:.8rem;color:var(--muted)}
+.leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<main>
+<h1>Gantt Chart Pengembangan ScholaNexa</h1>
+<p class="sub">Estimasi 22 minggu (±5 bulan) mulai Senin, 23 November 2026, mengikuti 5 iterasi di PRD. Asumsi: tim kecil (1–3 developer) mengerjakan Laravel/Filament, REST API, dan Flutter paralel. Sesuaikan durasi dengan kapasitas tim.</p>
+<div class="wrap"><div class="g" id="g"></div></div>
+<div class="leg" id="leg"></div>
+</main>
+<script>
+const P=[
+{n:"Fase 0 – Persiapan & desain",c:0,d:"Minggu 1–2",t:[
+["Setup Docker, Laravel, Filament, Flutter, Git",1,1],["Wireframe & UI/UX (mobile + web)",1,2],["ERD final, migrasi DB, spesifikasi API",1,2]]},
+{n:"Iterasi 1 – Autentikasi, master data, fondasi mobile",c:1,d:"Minggu 3–6",t:[
+["Registrasi, OTP email (SMTP), login/logout",3,2],["REST API + token Sanctum + otorisasi role",3,2],["Manajemen user & role (Admin)",4,2],["Master data TU: siswa, guru, ortu, kelas, mapel",3,3],["Jadwal + validasi bentrok",5,2],["Fondasi Flutter: navigasi, tema, token, layar auth",4,3],["Testing & perbaikan Iterasi 1",6,1]]},
+{n:"Iterasi 2 – Pembelajaran inti",c:2,d:"Minggu 7–9",t:[
+["Materi (guru unggah, siswa lihat/unduh)",7,1],["Tugas, pengumpulan file, penilaian tugas",7,2],["Nilai semester, catatan guru, status lulus + riwayat",8,2],["UI Flutter siswa, guru, orang tua",7,3],["Testing & perbaikan Iterasi 2",9,1]]},
+{n:"Iterasi 3 – Pembayaran online (Midtrans)",c:3,d:"Minggu 10–12",t:[
+["Tagihan & riwayat pembayaran (TU) + override",10,1],["Integrasi Midtrans + WebView di Flutter",10,2],["Webhook Midtrans + validasi signature",11,2],["Uji sandbox Midtrans end-to-end",12,1]]},
+{n:"Stabilisasi MVP",c:6,d:"Minggu 13–14",t:[
+["Integration test, bug fixing, UAT internal",13,2]]},
+{ms:"★ Rilis MVP v1.0 – akhir minggu 14"},
+{n:"Iterasi 4 – Penyempurnaan akademik & UX",c:4,d:"Minggu 15–18",t:[
+["Lupa password via email",15,1],["Manajemen biaya sekolah (SPP, buku, seragam)",15,1],["Absensi (guru input, siswa/ortu lihat)",15,2],["Bank soal kelas 12",16,1],["Log aktivitas pengguna",16,1],["Beranda 3 role mobile + dashboard Admin/TU",17,2],["Profil: ganti email dengan OTP",17,1],["Testing & perbaikan Iterasi 4",18,1]]},
+{n:"Iterasi 5 – Konfigurasi & pelaporan",c:5,d:"Minggu 19–20",t:[
+["Pengaturan website (logo, hero, kontak)",19,1],["Pelaporan & monitoring",19,2]]},
+{n:"Rilis & penutupan",c:6,d:"Minggu 21–22",t:[
+["Regression & security test (akses role, OTP, upload)",21,1],["Deploy Docker, backup terjadwal, SMTP produksi",21,1],["Build APK/IPA & publikasi store",21,2],["UAT final & dokumentasi",22,1]]},
+{ms:"★ Go-live v1.1 – akhir minggu 22"}
+];
+const g=document.getElementById('g');
+const start=new Date(2026,10,23);
+g.insertAdjacentHTML('beforeend','<div class="h n" style="align-items:flex-start;color:var(--ink)"><b>Tugas</b></div>');
+for(let w=1;w<=22;w++){const d=new Date(start);d.setDate(d.getDate()+(w-1)*7);
+g.insertAdjacentHTML('beforeend',`<div class="h"><b>M${w}</b>${d.getDate()}/${d.getMonth()+1}</div>`);}
+P.forEach(p=>{
+if(p.ms){g.insertAdjacentHTML('beforeend',`<div class="ms">${p.ms}</div>`);return;}
+g.insertAdjacentHTML('beforeend',`<div class="ph">${p.n}<span>${p.d}</span></div>`);
+p.t.forEach(([name,s,l])=>{
+g.insertAdjacentHTML('beforeend',`<div class="n">${name}</div>`);
+for(let w=1;w<=22;w++){
+const on=w>=s&&w<s+l;
+g.insertAdjacentHTML('beforeend',`<div class="cell">${on?`<span class="bar" style="background:var(--c${p.c})"></span>`:''}</div>`);}
+});});
+const L=[["Persiapan",0],["Iterasi 1",1],["Iterasi 2",2],["Iterasi 3",3],["Iterasi 4",4],["Iterasi 5",5],["Testing/rilis",6]];
+document.getElementById('leg').innerHTML=L.map(([t,c])=>`<span><i style="background:var(--c${c})"></i>${t}</span>`).join('');
+</script>
+</body>
+</html>

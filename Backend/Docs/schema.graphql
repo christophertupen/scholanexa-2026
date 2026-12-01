@@ -1,0 +1,112 @@
+type Anak {
+  siswaId: Int!
+  nis: String!
+  nama: String!
+  kelas: Kelas
+}
+
+type Guru {
+  id: Int!
+  nip: String!
+  nama: String!
+}
+
+type GuruProfil {
+  guruId: Int!
+  nip: String!
+  nama: String!
+  nomorTelepon: String
+}
+
+type GuruSaya {
+  guruId: Int!
+  nip: String!
+  nama: String!
+  nomorTelepon: String
+  mataPelajaran: [MataPelajaran!]!
+}
+
+type Jadwal {
+  id: Int!
+  hari: String!
+  jamMulai: String!
+  jamSelesai: String!
+  ruang: String
+  kelas: Kelas!
+  guru: Guru!
+  mataPelajaran: MataPelajaran!
+}
+
+type Kelas {
+  id: Int!
+  namaKelas: String!
+  tingkat: Int!
+}
+
+type KelasDiampu {
+  kelas: Kelas!
+  mataPelajaran: [MataPelajaran!]!
+}
+
+type MataPelajaran {
+  id: Int!
+  kodeMapel: String!
+  namaMapel: String!
+}
+
+type OrangTua {
+  id: Int!
+  nama: String!
+  nomorTelepon: String
+}
+
+type OrangTuaProfil {
+  orangTuaId: Int!
+  nama: String!
+  anak: [Anak!]!
+}
+
+type ProfilSiswa {
+  siswaId: Int!
+  nis: String!
+  nama: String!
+  kelas: Kelas!
+  jadwal: [Jadwal!]!
+  orangTua: [OrangTua!]!
+  alamat: String
+  nomorTelepon: String
+}
+
+type Query {
+  ping: String!
+  me: User!
+  jadwal(hari: String = null, siswaId: Int = null): [Jadwal!]!
+  kelasDiampu: [KelasDiampu!]!
+  siswaPerKelas(kelasId: Int!, limit: Int! = 50, offset: Int! = 0): [SiswaRingkas!]!
+  guruSaya: GuruSaya!
+  daftarMataPelajaran: [MataPelajaran!]!
+  profilSiswa(siswaId: Int!): ProfilSiswa!
+}
+
+type SiswaProfil {
+  siswaId: Int!
+  nis: String!
+  nama: String!
+  kelas: Kelas
+}
+
+type SiswaRingkas {
+  id: Int!
+  nis: String!
+  nama: String!
+}
+
+type User {
+  id: Int!
+  name: String!
+  email: String!
+  role: String!
+  siswa: SiswaProfil
+  guru: GuruProfil
+  orangTua: OrangTuaProfil
+}

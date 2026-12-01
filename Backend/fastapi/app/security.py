@@ -113,14 +113,9 @@ async def build_login_response(
     }
 
 
-async def get_auth_context(
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> AuthContext:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise unauthenticated()
-
-    payload = decode_access_token(credentials.credentials)
+async def authenticate_token(token: str, db: AsyncSession) -> AuthContext:
+    """Validasi JWT, sesi `api_sessions` (`jti`), keberadaan user, dan status aktif."""
+    payload = decode_access_token(token)
 
     jti = payload.get("jti")
 
@@ -156,6 +151,16 @@ async def get_auth_context(
         raise ApiError(403, "Akun tidak aktif.")
 
     return AuthContext(user=user, session=session)
+
+
+async def get_auth_context(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AuthContext:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise unauthenticated()
+
+    return await authenticate_token(credentials.credentials, db)
 
 
 async def get_current_user(auth: Annotated[AuthContext, Depends(get_auth_context)]) -> User:

@@ -1,11 +1,16 @@
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from strawberry.fastapi import GraphQLRouter
 
 from .api import academic_router, auth_router, finance_router
 from .auth_register import auth_register_router
 from .config import settings
 from .errors import ApiError
+from .gql.context import get_context
+from .gql.schema import schema
 
 app = FastAPI(
     title=settings.app_name,
@@ -67,3 +72,13 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(auth_register_router, prefix="/api")
 app.include_router(academic_router, prefix="/api")
 app.include_router(finance_router, prefix="/api")
+
+_graphql_ide = (
+    "graphiql" if os.getenv("GRAPHQL_IDE", "false").strip().lower() == "true" else None
+)
+graphql_router = GraphQLRouter(
+    schema,
+    context_getter=get_context,
+    graphql_ide=_graphql_ide,
+)
+app.include_router(graphql_router, prefix="/api/graphql", tags=["graphql"])
