@@ -1,29 +1,30 @@
 # LAPORAN KERJA ScholaNexa
 
-**Rekapitulasi pekerjaan pengembangan: Alignment ERD → Laravel, Backend API Mobile, Registrasi/OTP, Perbaikan Startup, GraphQL Baca/Mutation, serta Otorisasi REST dan Unggah Berkas**
+**Rekapitulasi pekerjaan pengembangan: Alignment ERD → Laravel, Backend API Mobile, Registrasi/OTP, Perbaikan Startup, GraphQL Baca/Mutation, Otorisasi REST dan Unggah Berkas, serta Aplikasi Flutter Siswa Tahap 0–6**
 
 | Informasi | Keterangan |
 |---|---|
 | **Proyek** | ScholaNexa — Sistem Akademik untuk Anak SMA/K |
 | **Dokumen** | Laporan Kerja (Development Log) |
 | **Periode** | 20 November 2026 – 1 Desember 2026 |
-| **Cakupan** | Laravel (web/panel), FastAPI (API mobile), registrasi/OTP, sesi JWT, GraphQL baca + mutation, otorisasi REST mobile, unggah berkas, Dokumen BRD/PRD/OpenAPI |
-| **Dokumen terkait** | `Docs/BRD_Pemob_final.md`, `Docs/PRD_Final.md`, `Docs/openapi.yaml`, `Docs/schema.graphql`, `Docs/Gantt Chart ScholaNexa.html`, `ERD/CATATAN-ALIGNMENT.md` |
-| **Pembaruan terakhir** | 1 Desember 2026 — GraphQL mutation selesai, otorisasi REST mobile dan unggah berkas diterapkan, audit duplikasi API/DB lama dilaporkan, `openapi.yaml` + `schema.graphql` disinkronkan |
+| **Cakupan** | Laravel (web/panel), FastAPI (API mobile), registrasi/OTP, sesi JWT, GraphQL baca + mutation, otorisasi REST mobile, unggah berkas, aplikasi Flutter siswa tahap 0–6, Dokumen BRD/PRD/OpenAPI |
+| **Dokumen terkait** | `Docs/BRD_Pemob_final.md`, `Docs/PRD_Final.md`, `Docs/openapi.yaml`, `Docs/schema.graphql`, `Docs/Gantt Chart ScholaNexa.html`, `ERD/CATATAN-ALIGNMENT.md`, `Mobile/README.md` |
+| **Pembaruan terakhir** | 5 Desember 2026 — aplikasi Flutter siswa tahap 0–6 selesai (fondasi, autentikasi, router, beranda, jadwal, ringkasan, Belajar materi/tugas + unggah jawaban); `flutter analyze` 0 issue, 73 test lulus, build web release sukses |
 
 ---
 
 ## 1. Ringkasan Eksekutif
 
-Pekerjaan dilakukan dalam lima fase:
+Pekerjaan dilakukan dalam enam fase:
 
 1. **Fase 1 (20 Nov 2026)** — Menyelaraskan seluruh lapisan Laravel (migration, seeder, model, Filament resource, policy, service, REST API, test) dengan kelima diagram ERD. Hasil: 23 tabel domain terverifikasi, 22 Filament resource, 25 policy, 4 service, 9 controller API, 19 seeder, dan seluruh suite test lulus.
 2. **Fase 2 (23 Nov 2026)** — Menambahkan backend **FastAPI** untuk aplikasi mobile, memindahkan database dari **MariaDB ke PostgreSQL 16**, mengganti hashing password ke **argon2id**, merapikan route `/api/` lewat nginx, serta menyusun dokumen **BRD**, **PRD**, dan spesifikasi **OpenAPI**.
 3. **Fase 3 (28–29 Nov 2026)** — Menambahkan **registrasi publik + verifikasi OTP**, **sesi JWT dengan `jti` dan tabel `api_sessions`**, pencabutan token saat logout, pembatasan role di API mobile, pencatatan log aktivitas, **healthcheck FastAPI**, serta validasi ulang menyeluruh (pytest, Laravel test, Pint, `cek_login.sh`, dan alur registrasi nyata lewat Mailpit).
 4. **Fase 4 (30 Nov–1 Des 2026)** — Menambahkan endpoint **GraphQL** `/api/graphql` untuk kebutuhan baca aplikasi mobile: `ping`, `me` per role, `jadwal`, `kelasDiampu`, `siswaPerKelas`, `guruSaya`, `daftarMataPelajaran`, dan `profilSiswa`, dengan otorisasi per resolver, **DataLoader anti-N+1**, batas kedalaman kueri, dan ekspor skema. Persiapan mutation nilai/tugas juga sudah dimulai (baca service Laravel, migration, dan endpoint REST).
 5. **Fase 5 (1 Des 2026)** — Menyelesaikan **mutation GraphQL** `simpanNilaiSemester`, `buatTugas`, `ubahTugas`, `hapusTugas`, dan `beriNilaiTugas`; menerapkan **otorisasi per endpoint** agar siswa hanya membaca data kelas/dirinya dan orang tua hanya data anak tertaut; menambahkan **unggah berkas fisik** materi/tugas/jawaban; mengaudit duplikasi API Laravel vs FastAPI serta data MariaDB lama; lalu menyinkronkan `Docs/openapi.yaml` dan `Docs/schema.graphql` dengan implementasi nyata.
+6. **Fase 6 (5 Des 2026)** — Membangun **aplikasi Flutter siswa tahap 0–6**: fondasi tema/aset/klien API, autentikasi + sesi, router ber-guard role, shell 5 tab, beranda, jadwal GraphQL, ringkasan tugas/nilai, serta tab **Belajar** (materi, tugas, detail, pemilih berkas, unggah/ganti jawaban, nilai + catatan guru) yang memakai REST FastAPI nyata.
 
-Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (Laravel) untuk admin/akademik, dan API REST + GraphQL (FastAPI) untuk kebutuhan mobile siswa/guru/orang tua.
+Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (Laravel) untuk admin/akademik, dan API REST + GraphQL (FastAPI) untuk kebutuhan mobile siswa/guru/orang tua. Sisi mobile baru mencakup alur siswa; shell Guru dan Orangtua masih tahap berikutnya.
 
 ---
 
@@ -53,7 +54,10 @@ Secara total, basis kode kini menyediakan dua jalur akses: panel web Filament (L
 | 1 Des 2026 | Otorisasi REST mobile | Role dicek per endpoint; filter kelas/diri untuk siswa, anak tertaut untuk orang tua |
 | 1 Des 2026 | Unggah berkas | `POST .../upload` materi/tugas/jawaban, validasi ekstensi + ukuran 20 MB |
 | 1 Des 2026 | Audit duplikasi & sinkronisasi dokumen | Laporan route Laravel vs FastAPI, data MariaDB lama; `openapi.yaml` dan `schema.graphql` diperbarui |
-| 1 Des 2026 | Pemetaan Gantt | Progres per item Gantt, posisi iterasi, dan sisa pekerjaan (bagian 8) |
+| 1 Des 2026 | Pemetaan Gantt | Progres per item Gantt, posisi iterasi, dan sisa pekerjaan (bagian 9) |
+| 5 Des 2026 | Flutter siswa tahap 0–4 | Fondasi, autentikasi/sesi, router guard, shell siswa, beranda, jadwal GraphQL |
+| 5 Des 2026 | Flutter siswa tahap 5–6 | Ringkasan tugas/nilai, tab Belajar (materi/tugas, detail, unggah jawaban, nilai + catatan guru) |
+| 5 Des 2026 | Verifikasi Flutter | `flutter analyze` 0 issue, 73 test lulus, `flutter build web --release` sukses |
 
 ---
 
@@ -533,9 +537,86 @@ Catatan: `python-multipart==0.0.34` (versi yang terpasang dan diuji di container
 
 ---
 
-## 8. Pemetaan Gantt Chart & Posisi Iterasi
+## 8. Fase 6 — Aplikasi Flutter Siswa Tahap 0–6 (5 Desember 2026)
 
-### 8.1 Acuan
+### 8.1 Cakupan tahap
+
+Aplikasi Flutter berada di `Mobile/` (Flutter 3.24.3 / Dart 3.5.3, nama package masih `projek`). Pekerjaan dibagi menjadi tujuh tahap:
+
+| Tahap | Isi | Status |
+|---|---|---|
+| 0 | Fondasi: dependency, font Plus Jakarta Sans, design system coral pastel, klien HTTP/GraphQL, penyimpanan token, validator, formatter | Selesai |
+| 1 | Autentikasi: login, daftar, OTP, lupa sandi (placeholder), sesi JWT, pemulihan sesi, penanganan 401 | Selesai |
+| 2 | Router GoRouter + guard sesi/role; role `admin`/`akademik` ditolak di mobile | Selesai |
+| 3 | Shell siswa 5 tab (Beranda, Jadwal, Belajar, Nilai, Akun) + beranda | Selesai |
+| 4 | Tab Jadwal: pemilih hari, GraphQL `jadwal(hari:)`, status selesai/berlangsung/akan datang | Selesai |
+| 5 | Ringkasan beranda: Tugas & PR dari `/api/tugas` + `/api/pengumpulan-tugas`, rata-rata dari `/api/nilai-semester` | Selesai |
+| 6 | Tab Belajar: materi, tugas, detail, penyaring mapel, unggah/ganti jawaban, nilai + catatan guru | Selesai |
+
+### 8.2 Tab Belajar
+
+- Sub-tab **Materi** dan **Tugas** dengan chip mata pelajaran, bottom sheet filter, pull-to-refresh, serta keadaan loading, kosong, dan gagal. Refresh juga memperbarui ringkasan tugas di beranda.
+- **Detail materi** menampilkan mapel/guru, tanggal unggah, deskripsi, dan nama lampiran.
+- **Detail tugas** menampilkan badge status, tenggat, instruksi, lampiran guru, area pemilih berkas, kartu jawaban terkirim, serta kartu nilai + catatan guru setelah dinilai.
+- Status tugas dihitung dari pengumpulan dan tenggat:
+
+| Kondisi | Status | Aksi |
+|---|---|---|
+| Belum ada pengumpulan, tenggat belum lewat | Belum Dikumpul | Boleh memilih berkas dan mengumpulkan |
+| Sudah ada pengumpulan | Sudah Dikumpul | Boleh mengganti berkas |
+| Pengumpulan berstatus `terlambat` | Terlambat | Boleh mengganti berkas |
+| Pengumpulan berstatus `dinilai` | Dinilai | Tidak boleh mengganti; nilai + catatan ditampilkan |
+| Belum ada pengumpulan, tenggat lewat | Terlambat | Pengumpulan pertama dikunci |
+
+Catatan: backend masih menerima pengumpulan terlambat dengan status `terlambat`; UI mengunci pengumpulan pertama setelah tenggat agar sesuai mockup.
+
+### 8.3 Kontrak API yang dipakai
+
+| Kebutuhan | Endpoint |
+|---|---|
+| Daftar materi | `GET /api/materi` (semua halaman, `per_page` 20) |
+| Daftar tugas | `GET /api/tugas` |
+| Pengumpulan siswa | `GET /api/pengumpulan-tugas` (digabung per `tugas_id`) |
+| Buat pengumpulan | `POST /api/pengumpulan-tugas` (`tugas_id`, `siswa_id`, `file_jawaban`, `file_name`, `waktu_kumpul`, `status`) |
+| Unggah/ganti jawaban | `POST /api/pengumpulan-tugas/{id}/upload` (multipart `file`) |
+| Profil lengkap | `GET /api/auth/me` (respons login tidak memuat `profil`) |
+
+- Respons `POST /api/pengumpulan-tugas` tidak mengembalikan ID, sehingga repository mengambil ulang pengumpulan berdasarkan `tugas_id` lalu mengunggah berkas.
+- Batas unggahan mengikuti backend: **20 MB** (mockup menulis 10 MB) dengan ekstensi PDF, dokumen Office, gambar, teks, dan arsip.
+- Belum ada route unduh `/api/uploads`, sehingga lampiran hanya ditampilkan nama berkasnya.
+- Semua daftar memakai helper paginasi `muatSemuaHalaman` agar data tidak terpotong 20 baris pertama.
+
+### 8.4 Struktur dan berkas utama
+
+| Area | Berkas |
+|---|---|
+| Pemilih berkas | `core/files/berkas_picker.dart`, `core/files/file_selector_berkas_picker.dart` |
+| Paginasi | `core/network/api_pagination.dart` |
+| Model | `Siswa/models/materi_item.dart`, `Siswa/models/tugas_item.dart` |
+| Repository & provider | `Siswa/data/belajar_repository.dart`, `Siswa/state/belajar_providers.dart` |
+| Halaman | `Siswa/belajar/belajar_page.dart`, `materi_detail_page.dart`, `tugas_detail_page.dart` |
+| Tampilan bersama | `Siswa/belajar/tugas_tampilan.dart`, `detail_header.dart` |
+| Integrasi | `Siswa/home_page.dart` (tab index 2), `Landingpage/state/auth_controller.dart` (pengayaan profil) |
+| Dependency | `file_selector: ^1.0.3` (kompatibel dengan Flutter 3.24.3) |
+
+Pemilih berkas diabstraksi sebagai `PemilihBerkas` dan disediakan lewat provider, sehingga widget test memakai fake tanpa membuka dialog native.
+
+### 8.5 Hasil verifikasi Fase 6
+
+| Perintah | Hasil |
+|---|---|
+| `dart format lib test` | Rapi |
+| `flutter analyze` | **0 issue** |
+| `flutter test` | **73 test lulus** |
+| `flutter build web --release` | **Sukses** (`build/web`) |
+
+Verifikasi ke backend live belum dijalankan pada sesi ini karena Docker/WSL tidak tersedia; kontrak dicocokkan langsung dengan route, serializer, dan model FastAPI. Seluruh perubahan Flutter masih berupa working tree (belum di-commit).
+
+---
+
+## 9. Pemetaan Gantt Chart & Posisi Iterasi
+
+### 9.1 Acuan
 
 File acuan: **`Docs/Gantt Chart ScholaNexa.html`**. Isinya: estimasi **22 minggu** mulai **Senin, 23 November 2026**, dengan **Fase 0**, **Iterasi 1–5**, **Stabilisasi MVP**, dan **Rilis**:
 
@@ -550,17 +631,17 @@ File acuan: **`Docs/Gantt Chart ScholaNexa.html`**. Isinya: estimasi **22 minggu
 | Iterasi 5 – Konfigurasi & pelaporan | M19–20 | Pengaturan website, pelaporan & monitoring |
 | Rilis & penutupan | M21–22 | Regression/security test, deploy, backup, SMTP produksi, APK/IPA, UAT final; **go-live v1.1** |
 
-### 8.2 Posisi kalender vs progres nyata
+### 9.2 Posisi kalender vs progres nyata
 
-- **Secara kalender (1 Des 2026)**: kita berada di **Minggu 2 dari 22**, yaitu **Fase 0 – Persiapan & desain** (M1–2). Iterasi 1 baru dijadwalkan mulai **Minggu 3 (7 Des 2026)**.
-- **Secara progres fitur backend**: kita sudah **melewati Fase 0** dan **sebagian besar backend Iterasi 1–2**. Yang belum mengikuti jadwal adalah **Flutter** (folder `Mobile/` masih kosong), **Midtrans**, dan beberapa item Iterasi 4–5.
-- **Kesimpulan**: jadwal Gantt masih di Fase 0, tetapi realisasi backend setara **akhir Iterasi 2 (tanpa Flutter)**. Iterasi berikutnya yang paling menentukan adalah **Flutter (Iterasi 1–2)** lalu **Midtrans (Iterasi 3)**.
+- **Secara kalender (5 Des 2026)**: kita berada di **Minggu 2 dari 22**, yaitu **Fase 0 – Persiapan & desain** (M1–2). Iterasi 1 baru dijadwalkan mulai **Minggu 3 (7 Des 2026)**.
+- **Secara progres fitur**: backend sudah **melewati Fase 0** dan **sebagian besar Iterasi 1–2**; Flutter siswa **tahap 0–6** (fondasi, auth, router, beranda, jadwal, ringkasan, Belajar) sudah berjalan sehingga **mendahului jadwal Gantt**. Yang belum: **Midtrans**, **UI Guru/Orangtua**, tab Nilai/Absensi/SPP/Bank Soal siswa, serta beberapa item Iterasi 4–5.
+- **Kesimpulan**: jadwal Gantt masih di Fase 0, tetapi realisasi backend setara **akhir Iterasi 2** dan alur inti Flutter siswa setara **Iterasi 1–2**. Iterasi berikutnya yang paling menentukan adalah **UI Guru/Orangtua + tab siswa lain** lalu **Midtrans (Iterasi 3)**.
 
-### 8.3 Status per item Gantt
+### 9.3 Status per item Gantt
 
 | Fase / Iterasi | Item Gantt | Status | Bukti / catatan |
 |---|---|---|---|
-| Fase 0 | Setup Docker, Laravel, Filament, Flutter, Git | **Sebagian** | Docker, Laravel, Filament, Git ada; `Mobile/` kosong (Flutter belum) |
+| Fase 0 | Setup Docker, Laravel, Filament, Flutter, Git | **Selesai** | Docker, Laravel, Filament, Git, dan proyek Flutter (`Mobile/`) ada |
 | Fase 0 | Wireframe & UI/UX (mobile + web) | **Belum terverifikasi** | Tidak ada artefak wireframe di repo; PRD/BRD ada |
 | Fase 0 | ERD final, migrasi DB, spesifikasi API | **Selesai** | `ERD/CATATAN-ALIGNMENT.md`, migration, `Docs/openapi.yaml` |
 | Iterasi 1 | Registrasi, OTP email, login/logout | **Selesai** | FastAPI + Mailpit; `cek_registrasi.sh` PASS 41 |
@@ -568,13 +649,13 @@ File acuan: **`Docs/Gantt Chart ScholaNexa.html`**. Isinya: estimasi **22 minggu
 | Iterasi 1 | Manajemen user & role (Admin) | **Selesai** | `UserResource`, `Role`, policy |
 | Iterasi 1 | Master data TU: siswa, guru, ortu, kelas, mapel | **Selesai** | Model, seeder, Filament resource |
 | Iterasi 1 | Jadwal + validasi bentrok | **Selesai** | `JadwalService::cekBentrok` + `JadwalValidationTest` |
-| Iterasi 1 | Fondasi Flutter: navigasi, tema, token, auth | **Belum** | `Mobile/` kosong |
-| Iterasi 1 | Testing & perbaikan Iterasi 1 | **Sebagian** | pytest 42, Laravel 28; Flutter belum ada |
+| Iterasi 1 | Fondasi Flutter: navigasi, tema, token, auth | **Selesai** | Tahap 0–2: tema, klien API, sesi JWT, guard role, 73 test Flutter |
+| Iterasi 1 | Testing & perbaikan Iterasi 1 | **Sebagian** | pytest 42, Laravel 28, Flutter 73; UAT belum |
 | Iterasi 2 | Materi (unggah/lihat/unduh) | **Selesai (REST + unggah)** | `materi` REST + Filament + `POST /materi/{id}/upload`; endpoint unduh belum ada |
 | Iterasi 2 | Tugas, pengumpulan file, penilaian tugas | **Selesai (REST + GraphQL)** | CRUD, unggah lampiran/jawaban, sanitasi pengumpulan siswa, `beriNilaiTugas` |
 | Iterasi 2 | Nilai semester, catatan guru, status lulus + riwayat | **Selesai (REST + GraphQL)** | REST + riwayat; GraphQL upsert + riwayat satu transaksi |
-| Iterasi 2 | UI Flutter siswa, guru, orang tua | **Belum** | `Mobile/` kosong |
-| Iterasi 2 | Testing & perbaikan Iterasi 2 | **Selesai (backend)** | 42 tes FastAPI, 28 tes Laravel |
+| Iterasi 2 | UI Flutter siswa, guru, orang tua | **Sebagian** | Siswa tahap 0–6 selesai (beranda, jadwal, Belajar); Guru/Orangtua belum |
+| Iterasi 2 | Testing & perbaikan Iterasi 2 | **Sebagian** | 42 tes FastAPI, 28 tes Laravel, 73 tes Flutter; UAT belum |
 | Iterasi 3 | Tagihan & riwayat pembayaran + override | **Selesai** | REST/Filament `Tagihan`, `TransaksiPembayaran` |
 | Iterasi 3 | Integrasi Midtrans + WebView Flutter | **Belum** | Hanya kolom `midtrans_transaction_id`/`midtrans_response` |
 | Iterasi 3 | Webhook Midtrans + validasi signature | **Belum** | Belum ada endpoint webhook |
@@ -585,37 +666,37 @@ File acuan: **`Docs/Gantt Chart ScholaNexa.html`**. Isinya: estimasi **22 minggu
 | Iterasi 4 | Absensi (guru input, siswa/ortu lihat) | **Selesai (backend)** | REST + Filament; UI mobile belum |
 | Iterasi 4 | Bank soal kelas 12 | **Selesai (backend)** | REST + Filament; UI mobile belum |
 | Iterasi 4 | Log aktivitas pengguna | **Selesai** | `activity_log`, widget log |
-| Iterasi 4 | Beranda 3 role mobile + dashboard Admin/TU | **Sebagian** | Dashboard Filament ada; beranda mobile belum |
+| Iterasi 4 | Beranda 3 role mobile + dashboard Admin/TU | **Sebagian** | Dashboard Filament + beranda siswa ada; beranda Guru/Orangtua belum |
 | Iterasi 4 | Profil: ganti email dengan OTP | **Belum** | Belum ada endpoint |
 | Iterasi 4 | Testing & perbaikan Iterasi 4 | **Sebagian** | Backend saja |
 | Iterasi 5 | Pengaturan website (logo, hero, kontak) | **Selesai** | REST + Filament |
 | Iterasi 5 | Pelaporan & monitoring | **Belum** | Belum ada modul laporan |
 | Rilis | Regression & security test | **Belum** | — |
 | Rilis | Deploy Docker, backup, SMTP produksi | **Belum** | Baru lingkungan dev/Mailpit |
-| Rilis | Build APK/IPA & publikasi store | **Belum** | Flutter belum ada |
+| Rilis | Build APK/IPA & publikasi store | **Sebagian** | `flutter build web --release` sukses; APK/IPA belum dibangun |
 | Rilis | UAT final & dokumentasi | **Sebagian** | BRD/PRD/OpenAPI/laporan ada, UAT belum |
 
-### 8.4 Sisa pekerjaan berdasarkan catatan terakhir
+### 9.4 Sisa pekerjaan berdasarkan catatan terakhir
 
 Urutan prioritas yang disarankan:
 
-1. **Flutter fondasi + layar auth** (Iterasi 1), lalu **layar siswa/guru/orang tua** (Iterasi 2) — termasuk konsumsi mutation GraphQL dan endpoint unggah.
+1. **Lanjutan Flutter**: UI Guru dan Orangtua, tab Nilai/Absensi/SPP/Bank Soal siswa, konsumsi mutation GraphQL, serta build APK/IPA.
 2. **Midtrans** (Iterasi 3): integrasi, webhook + validasi signature, uji sandbox.
 3. **Iterasi 4 yang belum**: lupa password, beranda mobile 3 role, profil ganti email dengan OTP.
 4. **Iterasi 5**: pelaporan & monitoring.
 5. **Rilis**: regression/security test, deploy + backup + SMTP produksi, build APK/IPA, UAT final.
 6. **Pembersihan duplikasi** (menunggu persetujuan): hapus route/controller API Laravel yang tertimpa nginx dan datadir MariaDB lama (bagian 7.3).
 
-### 8.5 Penyimpangan dari Gantt yang perlu dicatat
+### 9.5 Penyimpangan dari Gantt yang perlu dicatat
 
 - Gantt menyebut **token Sanctum**; implementasi memakai **JWT + `api_sessions`**.
-- Gantt menempatkan Flutter paralel sejak Iterasi 1; saat ini **belum dimulai**.
+- Gantt menempatkan Flutter paralel sejak Iterasi 1; implementasi **sudah dimulai dan alur siswa tahap 0–6 selesai** (mendahului kalender), tetapi UI Guru/Orangtua belum.
 - Gantt menempatkan Midtrans di Iterasi 3; saat ini baru tersedia **kolom dan CRUD pembayaran**, belum ada integrasi/webhook.
 - Beberapa item Iterasi 4–5 (absensi, bank soal, biaya sekolah, pengaturan website, log aktivitas) sudah selesai lebih awal di backend, tetapi belum punya UI mobile.
 
 ---
 
-## 9. Keputusan Penting
+## 10. Keputusan Penting
 
 1. **ERD sebagai acuan tunggal** — selisih dengan kode diselesaikan ke arah ERD, bukan sebaliknya.
 2. **`aksi` bukan `aksis`** — ERD 3 salah ketik; kolom riwayat tetap `aksi` enum(`dibuat`,`diubah`) tanpa `catatan_guru`.
@@ -628,11 +709,11 @@ Urutan prioritas yang disarankan:
 
 ---
 
-## 10. Temuan & Selisih yang Perlu Ditindaklanjuti
+## 11. Temuan & Selisih yang Perlu Ditindaklanjuti
 
-Tabel ini diperbarui 1 Desember 2026. Kolom **Status** menandai temuan yang sudah tertutup.
+Tabel ini diperbarui 5 Desember 2026. Kolom **Status** menandai temuan yang sudah tertutup.
 
-| # | Temuan | Status 1 Des 2026 | Dampak / saran |
+| # | Temuan | Status 5 Des 2026 | Dampak / saran |
 |---|---|---|---|
 | 1 | `Docs/openapi.yaml` mendeskripsikan base URL `/api/v1`, autentikasi **Laravel Sanctum**, dan envelope respons `{success, message, data}` — sedangkan implementasi FastAPI memakai `/api/`, **JWT**, dan objek data polos tanpa envelope | **Selesai** — `openapi.yaml` di-generate dari `app.openapi()`: 28 path, `bearerAuth`, tanpa envelope | Dokumen ikut berubah bila kontrak FastAPI berubah; generate ulang saat rilis |
 | 2 | Endpoint di spec yang belum ada di FastAPI: forgot/reset-password, webhook Midtrans, unduh berkas, beranda | **Sebagian** — register/verify-otp/resend-otp/unggah sudah ada | Prioritaskan forgot/reset-password, webhook Midtrans, dan endpoint unduh |
@@ -647,16 +728,18 @@ Tabel ini diperbarui 1 Desember 2026. Kolom **Status** menandai temuan yang suda
 | 11 | SMTP hanya diuji ke Mailpit lokal | **Belum** | Pengiriman SMTP eksternal/TLS produksi belum diverifikasi |
 | 12 | `php` entrypoint menjalankan `project:init` (`migrate:fresh --seed`) setiap container start | **Selesai** — `.env` tidak lagi ditimpa; `project:init` hanya jalan bila `RUN_PROJECT_INIT=true` | Set `RUN_PROJECT_INIT=true` hanya saat inisialisasi awal |
 | 13 | `Docs/cek_login.sh` belum memuat alur registrasi penuh | **Selesai (terpisah)** — `Docs/cek_registrasi.sh` menguji register → OTP Mailpit → verify → `/me` (PASS 41) | Dua skrip dijalankan berurutan |
-| 14 | GraphQL baru menyediakan operasi baca; mutation nilai/tugas belum ada | **Selesai** — lima mutation + tes; `schema.graphql` 172 baris | Menunggu konsumsi Flutter |
+| 14 | GraphQL baru menyediakan operasi baca; mutation nilai/tugas belum ada | **Selesai** — lima mutation + tes; `schema.graphql` 172 baris | Flutter siswa sudah membaca REST/GraphQL; mutation belum dikonsumsi |
+| 15 | Docker/WSL tidak tersedia pada sesi Flutter (5 Des 2026) | **Teridentifikasi** — verifikasi live backend belum dijalankan; kontrak dicocokkan dengan route/serializer FastAPI | Jalankan uji end-to-end Flutter ↔ backend saat Docker tersedia |
+| 16 | Backend belum punya route unduh `/api/uploads` dan CORS untuk Flutter web | **Belum** | Lampiran hanya tampil nama; Flutter web perlu CORS, sementara ini gunakan Linux desktop |
 
 ---
 
-## 11. Status Pekerjaan
+## 12. Status Pekerjaan
 
-> Catatan istilah: "Fase 1–5" di laporan ini adalah fase kerja internal. Gantt Chart memakai istilah **Fase 0 + Iterasi 1–5 + Stabilisasi + Rilis**; pemetaannya ada di bagian 8.
+> Catatan istilah: "Fase 1–6" di laporan ini adalah fase kerja internal. Gantt Chart memakai istilah **Fase 0 + Iterasi 1–5 + Stabilisasi + Rilis**; pemetaannya ada di bagian 9.
 
-- **Posisi Gantt (1 Des 2026)**: kalender **Minggu 2 dari 22 (Fase 0)**; realisasi backend setara **akhir Iterasi 2** tanpa Flutter.
-- **Iterasi berikutnya**: **Flutter (Iterasi 1–2)** → **Midtrans (Iterasi 3)**.
+- **Posisi Gantt (5 Des 2026)**: kalender **Minggu 2 dari 22 (Fase 0)**; realisasi backend setara **akhir Iterasi 2**, Flutter siswa tahap 0–6 sudah berjalan (mendahului kalender).
+- **Iterasi berikutnya**: **UI Guru/Orangtua + tab siswa lain** → **Midtrans (Iterasi 3)**.
 - **Fase 1 (ERD → Laravel)**: selesai dan tervalidasi penuh pada 20 Nov 2026 (migrate/seed, `project:init`, test, Pint).
 - **Fase 2 (FastAPI + dokumen + PostgreSQL)**: selesai; diverifikasi ulang pada 29 Nov 2026 setelah Docker tersedia.
 - **Fase 3 (registrasi/OTP + sesi JWT + perbaikan startup)**: selesai dan tervalidasi pada 29 Nov 2026.
@@ -673,11 +756,16 @@ Tabel ini diperbarui 1 Desember 2026. Kolom **Status** menandai temuan yang suda
   - `cek_login.sh` **PASS 20/FAIL 0/INFO 1**; `cek_registrasi.sh` **PASS 41/FAIL 0/INFO 1**.
   - `Docs/schema.graphql` 172 baris (memuat `Mutation`); `Docs/openapi.yaml` 28 path dengan `bearerAuth`.
   - Audit duplikasi dilaporkan di bagian 7.3; **belum ada penghapusan** route/controller Laravel maupun `db/data` karena menunggu persetujuan.
-- **Belum di-commit**: seluruh perubahan masih berupa working tree (commit terakhir: `e3c2851 Push update fastapi1`).
+- **Fase 6 (aplikasi Flutter siswa tahap 0–6)**: selesai dan tervalidasi pada 5 Des 2026.
+  - `flutter analyze` **0 issue**; `flutter test` **73 test lulus**; `flutter build web --release` **sukses**.
+  - Cakupan: fondasi, autentikasi/sesi JWT, router guard role, shell 5 tab, beranda, jadwal GraphQL, ringkasan tugas/nilai, Belajar (materi/tugas, detail, unggah/ganti jawaban, nilai + catatan guru).
+  - Backend tidak diubah; kontrak REST/GraphQL mengikuti implementasi FastAPI yang ada.
+  - Verifikasi live backend belum dijalankan karena Docker/WSL tidak tersedia pada sesi ini.
+- **Belum di-commit**: seluruh perubahan backend dan Flutter masih berupa working tree (commit terakhir: `e3c2851 Push update fastapi1`).
 
 ---
 
-## 12. Cara Menjalankan & Memvalidasi
+## 13. Cara Menjalankan & Memvalidasi
 
 > **Peringatan:** entrypoint `php` hanya menjalankan `project:init` (`migrate:fresh --seed`) bila `RUN_PROJECT_INIT=true`; default-nya tidak. Jangan set `true` bila data dev masih dibutuhkan karena perintah itu **menghapus seluruh data**. Entrypoint juga tidak lagi menimpa `.env` yang sudah ada.
 
@@ -735,6 +823,14 @@ docker cp scholanexa_fastapi:/tmp/schema.graphql Docs/schema.graphql
 # 11. Mailpit (email OTP) — buka http://localhost:8025
 #     Alur registrasi manual:
 #     POST /api/auth/register  -> ambil OTP di Mailpit -> POST /api/auth/verify-otp
+
+# 12. Aplikasi Flutter
+cd Mobile
+flutter pub get
+flutter analyze          # 0 issue
+flutter test             # 73 test lulus
+flutter build web --release
+flutter run -d linux     # gunakan desktop; Flutter web butuh CORS di FastAPI
 ```
 
 ---
