@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projek/Landingpage/state/auth_state.dart';
+import 'package:projek/auth/state/auth_state.dart';
 import 'package:projek/router/auth_redirect.dart';
 
 import '../helpers/fake_auth.dart';

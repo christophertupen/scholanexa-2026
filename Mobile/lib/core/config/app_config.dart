@@ -16,6 +16,11 @@ abstract final class AppConfig {
     defaultValue: 'SMA Negeri 1',
   );
 
+  /// Web / Server OAuth Client ID untuk verifikasi token Google di backend.
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+  );
+
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);
 

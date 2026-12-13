@@ -4,11 +4,11 @@ Aplikasi mobile akademik ScholaNexa untuk **siswa**, **guru**, dan **orang tua**
 
 ## Status
 
-Tahap **0–6 (fondasi, autentikasi, router, shell siswa, jadwal, ringkasan,
-serta Belajar: materi & tugas)** selesai:
+Tahap **0–7 (fondasi, autentikasi, router, shell siswa, jadwal, ringkasan,
+Belajar: materi & tugas, serta shell Guru dan Orang Tua)** selesai:
 
 - Dependency: `dio`, `flutter_riverpod`, `go_router`, `flutter_secure_storage`,
-  `intl`, `file_selector`.
+  `intl`, `file_selector`, `open_filex`, `path_provider`, `pdfx`.
 - Font **Plus Jakarta Sans** dibundel di `assets/fonts` (tanpa fetch runtime).
 - Design system coral pastel: warna, tipografi, spacing, tombol, input, kartu,
   badge, avatar, section header, empty state, dan loading.
@@ -17,8 +17,7 @@ serta Belajar: materi & tugas)** selesai:
 - Autentikasi nyata ke backend: login JWT, registrasi siswa/orang tua, OTP
   email, kirim ulang OTP, logout, pemulihan sesi, dan penanganan token 401.
 - Router dengan guard sesi/role. Role `admin` dan `akademik` ditolak di mobile.
-- Halaman: splash, login, daftar, verifikasi OTP, lupa sandi (placeholder), dan
-  beranda sementara untuk Guru/Orangtua.
+- Halaman: splash, login, daftar, verifikasi OTP, dan lupa sandi.
 - Shell siswa 5 tab (**Beranda, Jadwal, Belajar, Nilai, Akun**) dengan beranda
   sesuai mockup: sapaan, pengumuman, jadwal hari ini dari GraphQL, ringkasan
   layanan, dan tab Akun untuk identitas + keluar.
@@ -31,15 +30,33 @@ serta Belajar: materi & tugas)** selesai:
   pelajaran (chip + bottom sheet), daftar kartu, pull-to-refresh, serta keadaan
   loading, kosong, dan gagal.
 - **Detail materi** menampilkan mapel/guru, tanggal unggah, deskripsi, dan nama
-  lampiran dari guru.
+  lampiran dari guru. Lampiran dapat **diunduh dan dibuka** lewat
+  `GET /api/uploads/{kategori}/{filename}` + `open_filex`.
 - **Detail tugas** menampilkan status (Belum Dikumpul, Sudah Dikumpul,
   Terlambat, Dinilai), tenggat, instruksi, lampiran, pemilih berkas, unggah,
   ganti berkas, serta kartu nilai + catatan guru. Pengumpulan pertama dikunci
   setelah tenggat; penggantian berkas masih boleh sampai tugas dinilai.
+- **Tab Nilai** berisi nilai semester (dropdown semester), nilai tugas yang
+  sudah dinilai, dan riwayat/rata-rata, lengkap dengan loading, kosong, gagal,
+  dan pull-to-refresh.
+- **Rekap absensi siswa** dibuka dari pintasan Beranda atau menu Akun: ringkasan
+  hadir/sakit/izin/alpa, filter bulan, rincian per mata pelajaran, dan riwayat
+  catatan kehadiran.
+- **Shell Guru 5 tab** (Beranda, Jadwal, Belajar, Nilai, Akun): ringkasan kelas
+  & jadwal hari ini, jadwal per hari, kelola materi + lampiran (tambah/ubah/
+  hapus), buat/ubah/hapus tugas, detail pengumpulan, beri nilai + catatan,
+  input/ubah nilai semester beserta status kelulusan, daftar siswa per kelas,
+  input absensi, **rekap absensi per siswa/per bulan**, unggah/ubah/hapus bank
+  soal, **pratinjau PDF di dalam aplikasi**, dan ganti email lewat OTP.
+- **Bank Soal** guru dan siswa kelas 12 dapat **dipratinjau langsung** di
+  aplikasi (`pdfx`) atau diunduh lalu dibuka dengan aplikasi PDF perangkat.
+- **Shell Orang Tua 4 tab** (Beranda, Anak, Tagihan, Akun): ringkasan anak,
+  jadwal hari ini, rata-rata nilai, pemilih anak, serta detail jadwal, nilai,
+  dan **rekap absensi** per anak, plus placeholder tagihan untuk Iterasi 3.
 
-Tab Nilai masih berupa penanda tahap berikutnya. Status SPP, Absensi, dan Bank
-Soal masih placeholder karena akses siswa ke endpoint terkait belum dibuka.
-Shell Guru dan Orangtua dikerjakan pada tahap berikutnya.
+Status SPP/tagihan masih placeholder karena menjadi cakupan Iterasi 3. Endpoint
+backend Google login, lupa sandi, dan reset sandi belum tersedia di FastAPI,
+sehingga alurnya belum dapat dipakai end-to-end.
 
 ## Alur autentikasi
 
@@ -53,8 +70,9 @@ Shell Guru dan Orangtua dikerjakan pada tahap berikutnya.
 6. Logout memanggil `POST /api/auth/logout`, lalu selalu membersihkan token.
 7. Respons 401 dari endpoint mana pun otomatis mengakhiri sesi.
 
-Halaman lupa sandi masih berupa petunjuk menghubungi admin karena backend
-belum menyediakan endpoint reset password.
+Halaman lupa sandi sudah memiliki alur kirim kode dan atur ulang kata sandi di
+sisi mobile, tetapi endpoint backend-nya (`/api/auth/forgot-password` dan
+`/api/auth/reset-password`) belum tersedia sehingga masih gagal saat dipakai.
 
 ## Menjalankan
 
@@ -99,31 +117,38 @@ Verifikasi OTP pengembangan dapat dilihat di Mailpit: `http://localhost:8025`.
 lib/
 ├─ main.dart                 # ProviderScope + runApp
 ├─ app.dart                  # MaterialApp, tema, lokalisasi Indonesia
-├─ core/
+├─ router/                   # GoRouter + aturan guard auth/role
+├─ core/                     # infrastruktur lintas fitur
 │  ├─ config/                # base URL, timeout, nama perangkat
-│  ├─ files/                 # abstraksi pemilih berkas + file_selector
+│  ├─ files/                 # pemilih/pengunduh/pengambil berkas + pratinjau PDF
 │  ├─ network/               # ApiClient (Dio + Bearer), ApiException, paginasi
 │  ├─ storage/               # TokenStorage (secure storage)
 │  ├─ theme/                 # warna, spacing, tema Material 3
-│  ├─ utils/                 # validator & formatter Indonesia
-│  └─ widgets/               # komponen UI bersama
-├─ router/                   # GoRouter + aturan guard auth/role
-├─ Landingpage/              # splash, login, daftar, OTP, lupa sandi
+│  ├─ utils/                 # validator, formatter, pembaca JSON
+│  └─ widgets/               # komponen UI generik
+├─ shared/                   # model & komponen yang dipakai lintas role
+│  ├─ absensi/               # model absensi + tampilan rekap kehadiran
+│  ├─ models/                # jadwal, nilai semester, profil pengguna
+│  └─ widgets/               # tombol unduh lampiran
+├─ auth/                     # splash, login, daftar, OTP, lupa sandi
 │  ├─ data/                  # AuthRepository + implementasi API
-│  ├─ models/                # sesi, profil, role, hasil registrasi
+│  ├─ models/                # sesi, hasil registrasi
+│  ├─ pages/                 # login, register, OTP, splash, ganti email
 │  ├─ state/                 # AuthController, AuthState, providers
 │  └─ widgets/               # scaffold auth, banner, input & keypad OTP
-├─ Siswa/                    # shell 5 tab + beranda + jadwal + belajar siswa
+├─ siswa/                    # shell 5 tab + beranda + jadwal + belajar siswa
 │  ├─ beranda/               # beranda, jadwal hari ini, ringkasan tugas/nilai
 │  ├─ jadwal/                # jadwal per hari + pemilih hari
 │  ├─ belajar/               # tab materi/tugas, detail materi & tugas
-│  ├─ akun/                  # identitas siswa + keluar
-│  ├─ data/                  # repository GraphQL jadwal + REST tugas/nilai/belajar
-│  ├─ models/                # jadwal, tugas, materi, pengumpulan, nilai
-│  ├─ state/                 # provider jadwal, ringkasan, dan belajar
-│  └─ widgets/               # navigasi bawah, placeholder tab, visual mapel
-├─ Guru/                     # beranda sementara guru
-├─ Orangtua/                 # beranda sementara orang tua
+│  ├─ nilai/                 # nilai semester, tugas dinilai, riwayat
+│  ├─ absensi/               # rekap kehadiran siswa
+│  ├─ akun/                  # identitas siswa + pintasan + keluar
+│  ├─ data/                  # repository GraphQL/REST
+│  ├─ models/                # tugas, materi, pengumpulan, bank soal
+│  ├─ state/                 # provider jadwal, ringkasan, belajar, absensi
+│  └─ widgets/               # navigasi bawah, visual mapel
+├─ guru/                     # shell 5 tab + data GraphQL/REST + halaman inti
+├─ orangtua/                 # shell 4 tab + data profil anak/jadwal/nilai/absensi
 └─ dev/
    └─ design_preview_page.dart
 ```
@@ -142,9 +167,12 @@ lib/
 
 ```bash
 flutter analyze   # 0 issue
-flutter test      # 73 test lulus
-flutter build web --release
+flutter test      # 107 test lulus
+flutter build apk --release --split-per-abi
 ```
+
+Build release terakhir (12 Desember 2026): `armeabi-v7a` **18,3 MB**,
+`arm64-v8a` **20,6 MB**, `x86_64` **21,6 MB** — masih di bawah batas 200 MB.
 
 Catatan:
 
@@ -155,8 +183,17 @@ Catatan:
   memakai `POST /api/pengumpulan-tugas` lalu
   `POST /api/pengumpulan-tugas/{id}/upload` (multipart `file`); batas unggahan
   mengikuti backend, yaitu **20 MB**.
-- Karena backend belum menyediakan route unduh `/api/uploads`, lampiran materi
-  dan tugas hanya ditampilkan nama berkasnya.
+- Rekap absensi membaca seluruh halaman
+  `GET /api/absensi?jadwal_id=...` untuk Guru, lalu menghitung
+  hadir/sakit/izin/alpa per siswa. Filter periode memakai bulan yang tersedia
+  pada data. Siswa membaca `GET /api/absensi` tanpa filter (backend membatasi
+  ke dirinya), sedangkan Orang Tua mengirim `siswa_id` anak yang sedang dibuka.
+- Ubah/hapus materi, tugas, dan bank soal memakai `PATCH`/`DELETE` pada resource
+  yang sama. Bila guru memilih berkas baru, unggahan dilakukan ke
+  `POST /api/{resource}/{id}/upload` setelah metadata tersimpan.
+- Pratinjau PDF bank soal mengunduh byte dari endpoint upload yang sama dengan
+  unduhan, lalu merender dengan `pdfx`. Bila renderer platform tidak tersedia,
+  pengguna diarahkan membuka berkas dengan aplikasi PDF perangkat.
 - Respons login tidak memuat profil lengkap; aplikasi mengambil
   `GET /api/auth/me` setelah login agar `siswa_id`/kelas/NIS tersedia.
 - Beranda siswa membaca `POST /api/graphql` (`jadwal(hari:)`),
@@ -165,7 +202,7 @@ Catatan:
   `--dart-define=SCHOOL_NAME="SMA ..."`.
 - Tab Jadwal memakai query GraphQL yang sama dengan beranda sehingga hari yang
   sama hanya diambil sekali.
-- Pemanggilan API dari Flutter web memerlukan middleware CORS di FastAPI
-  (belum ditambahkan); Android/iOS tidak terpengaruh.
+- Pemanggilan API dari Flutter web memakai middleware CORS FastAPI yang sudah
+  tersedia; Android/iOS tidak terpengaruh.
 - Nama package masih `projek`; penggantian ke `scholanexa` dilakukan sebelum
   rilis agar tidak menyentuh banyak berkas platform.

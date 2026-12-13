@@ -30,7 +30,8 @@ class BankSoalResource extends Resource
                 Forms\Components\Select::make('mata_pelajaran_id')->required()->relationship('mata_pelajaran', 'nama_mapel')->searchable()->preload(),
                 Forms\Components\TextInput::make('judul')->required()->maxLength(255),
                 Forms\Components\Textarea::make('deskripsi')->required()->columnSpanFull(),
-                Forms\Components\TextInput::make('file_path')->required()->maxLength(255),
+                Forms\Components\TextInput::make('file_path')->maxLength(500),
+                Forms\Components\TextInput::make('file_name')->maxLength(255),
             ])
             ->columns(2);
     }

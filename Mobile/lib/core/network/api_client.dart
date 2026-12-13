@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import '../config/app_config.dart';
@@ -7,6 +9,19 @@ import 'dev_http_client_io.dart'
     if (dart.library.html) 'dev_http_client_stub.dart';
 
 typedef UnauthorizedHandler = Future<void> Function();
+
+/// Berkas biner hasil unduhan dari server.
+class BerkasUnduhan {
+  const BerkasUnduhan({
+    required this.bytes,
+    required this.nama,
+  });
+
+  final Uint8List bytes;
+  final String nama;
+
+  int get ukuran => bytes.length;
+}
 
 /// Klien HTTP tunggal untuk seluruh aplikasi.
 ///
@@ -119,6 +134,20 @@ class ApiClient {
     return _asMap(body);
   }
 
+  /// POST yang mengembalikan daftar langsung (tanpa pembungkus paginasi).
+  Future<List<dynamic>> postList(
+    String path, {
+    Object? data,
+  }) async {
+    final body = await _run(() => _dio.post<dynamic>(path, data: data));
+
+    if (body is List) {
+      return body;
+    }
+
+    throw const ApiException(message: 'Respons server tidak dikenali.');
+  }
+
   Future<Map<String, dynamic>> putJson(
     String path, {
     Object? data,
@@ -139,6 +168,42 @@ class ApiClient {
 
   Future<void> delete(String path) async {
     await _run(() => _dio.delete<dynamic>(path));
+  }
+
+  /// Unduh berkas biner (lampiran materi/tugas/jawaban).
+  ///
+  /// Nama berkas diambil dari header `Content-Disposition` bila tersedia.
+  Future<BerkasUnduhan> downloadFile(String path) async {
+    try {
+      final response = await _dio.get<List<int>>(
+        path,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      final disposition = response.headers.value('content-disposition');
+
+      return BerkasUnduhan(
+        bytes: Uint8List.fromList(response.data ?? const <int>[]),
+        nama: _namaDariDisposition(disposition) ??
+            Uri.parse(path).pathSegments.last,
+      );
+    } on DioException catch (error) {
+      throw ApiException.fromDio(error);
+    }
+  }
+
+  static String? _namaDariDisposition(String? value) {
+    if (value == null || value.isEmpty) {
+      return null;
+    }
+
+    final match = RegExp(
+      "filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?",
+      caseSensitive: false,
+    ).firstMatch(value);
+
+    final nama = match?.group(1)?.trim();
+
+    return nama == null || nama.isEmpty ? null : Uri.decodeComponent(nama);
   }
 
   /// Unggah berkas (materi, jawaban tugas, bukti pembayaran).

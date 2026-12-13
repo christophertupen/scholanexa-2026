@@ -325,7 +325,8 @@ class BankSoal(Base):
     mata_pelajaran_id: Mapped[int] = mapped_column(ForeignKey("mata_pelajaran.id"))
     judul: Mapped[str] = mapped_column(String(255))
     deskripsi: Mapped[str] = mapped_column(Text)
-    file_path: Mapped[str] = mapped_column(String(500))
+    file_path: Mapped[str | None] = mapped_column(String(500))
+    file_name: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 

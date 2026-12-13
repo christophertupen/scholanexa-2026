@@ -777,3 +777,130 @@ def test_admin_akademik_ditolak_login_logout_dan_sesi_kedaluwarsa() -> None:
             ).status_code == 401
 
     asyncio.run(scenario())
+
+
+# ---------------------------------------------------------------------------
+# Ganti email dengan OTP
+# ---------------------------------------------------------------------------
+
+
+def test_ganti_email_otp_request_verify_dan_validasi(sent_otp_emails) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            user_id = await create_user(
+                session_factory,
+                email="guru.lama@scholanexa.test",
+                role="guru",
+            )
+            await create_user(
+                session_factory,
+                email="sudah.dipakai@scholanexa.test",
+                role="guru",
+            )
+
+            token = await login(client, "guru.lama@scholanexa.test")
+            headers = auth_header(token)
+            email_baru = "guru.baru@scholanexa.test"
+
+            # Wajib login.
+            response = await client.post(
+                "/api/auth/change-email/request",
+                json={"email": email_baru},
+            )
+            assert response.status_code == 401
+
+            # Email sama dengan email saat ini ditolak.
+            response = await client.post(
+                "/api/auth/change-email/request",
+                headers=headers,
+                json={"email": "guru.lama@scholanexa.test"},
+            )
+            assert response.status_code == 422
+
+            # Email milik akun lain ditolak.
+            response = await client.post(
+                "/api/auth/change-email/request",
+                headers=headers,
+                json={"email": "sudah.dipakai@scholanexa.test"},
+            )
+            assert response.status_code == 422
+
+            # Permintaan valid mengirim OTP ke email baru.
+            response = await client.post(
+                "/api/auth/change-email/request",
+                headers=headers,
+                json={"email": email_baru},
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["email"] == email_baru
+            assert body["otp_expires_in"] == 300
+            code = sent_otp_emails[-1]["code"]
+            assert sent_otp_emails[-1]["to"] == email_baru
+
+            async with session_factory() as session:
+                otp = await session.scalar(
+                    select(EmailOtp).where(EmailOtp.user_id == user_id)
+                )
+                assert otp is not None
+                assert otp.purpose == "ganti_email"
+                assert otp.email_target == email_baru
+                assert otp.code_hash != code
+
+            # Permintaan ulang sebelum 60 detik ditolak.
+            response = await client.post(
+                "/api/auth/change-email/request",
+                headers=headers,
+                json={"email": email_baru},
+            )
+            assert response.status_code == 429
+
+            # Kode salah menambah percobaan.
+            response = await client.post(
+                "/api/auth/change-email/verify",
+                headers=headers,
+                json={"email": email_baru, "code": wrong_otp(code)},
+            )
+            assert response.status_code == 422
+
+            # Email pada verifikasi harus sama dengan target OTP.
+            response = await client.post(
+                "/api/auth/change-email/verify",
+                headers=headers,
+                json={"email": "lain@scholanexa.test", "code": code},
+            )
+            assert response.status_code == 422
+
+            # Kode benar mengganti email.
+            response = await client.post(
+                "/api/auth/change-email/verify",
+                headers=headers,
+                json={"email": email_baru, "code": code},
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["email"] == email_baru
+
+            me = await client.get("/api/auth/me", headers=headers)
+            assert me.status_code == 200, me.text
+            assert me.json()["email"] == email_baru
+
+            # Email lama tidak bisa dipakai login, email baru bisa.
+            response = await client.post(
+                "/api/auth/login",
+                json={"email": "guru.lama@scholanexa.test", "password": PASSWORD},
+            )
+            assert response.status_code == 401
+
+            response = await client.post(
+                "/api/auth/login",
+                json={"email": email_baru, "password": PASSWORD},
+            )
+            assert response.status_code == 200, response.text
+
+            async with session_factory() as session:
+                otp = await session.scalar(
+                    select(EmailOtp).where(EmailOtp.user_id == user_id)
+                )
+                assert otp is not None and otp.consumed_at is not None
+
+    asyncio.run(scenario())

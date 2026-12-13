@@ -92,7 +92,9 @@ def sent_otp_emails(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
     """Mock pengiriman email OTP agar test tidak menghubungi Mailpit/SMTP."""
     sent: list[dict[str, str]] = []
 
-    async def fake_send_otp_email(to_email: str, name: str, code: str) -> None:
+    async def fake_send_otp_email(
+        to_email: str, name: str, code: str, **_: object
+    ) -> None:
         sent.append({"to": to_email, "name": name, "code": code})
 
     monkeypatch.setattr("app.auth_register.send_otp_email", fake_send_otp_email)

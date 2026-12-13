@@ -328,13 +328,13 @@ async def build_scenario(session_factory) -> SimpleNamespace:
     await link_orang_tua(session_factory, siswa_a, ortu_a, "active")
     await link_orang_tua(session_factory, siswa_b, ortu_b, "active")
 
-    await add_jadwal(
+    jadwal_a = await add_jadwal(
         session_factory, kelas_a, guru_a, mapel_1, "senin", time(7, 0), time(8, 30), "R-1"
     )
-    await add_jadwal(
+    jadwal_a2 = await add_jadwal(
         session_factory, kelas_a, guru_a, mapel_2, "selasa", time(7, 0), time(8, 30), "R-1"
     )
-    await add_jadwal(
+    jadwal_b = await add_jadwal(
         session_factory, kelas_b, guru_b, mapel_1, "senin", time(7, 0), time(8, 30), "R-2"
     )
     await add_guru_mapel(session_factory, guru_a, mapel_1)
@@ -357,6 +357,9 @@ async def build_scenario(session_factory) -> SimpleNamespace:
         ortu_b_user=ortu_b_user,
         ortu_a=ortu_a,
         ortu_b=ortu_b,
+        jadwal_a=jadwal_a,
+        jadwal_a2=jadwal_a2,
+        jadwal_b=jadwal_b,
     )
 
 

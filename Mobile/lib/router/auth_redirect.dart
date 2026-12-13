@@ -1,5 +1,5 @@
-import '../Landingpage/models/user_profile.dart';
-import '../Landingpage/state/auth_state.dart';
+import '../shared/models/user_profile.dart';
+import '../auth/state/auth_state.dart';
 
 /// Halaman yang boleh dibuka tanpa sesi.
 const Set<String> authRoutes = {

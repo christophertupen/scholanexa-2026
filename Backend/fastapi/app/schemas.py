@@ -31,6 +31,15 @@ class ResendOtpIn(ApiModel):
     email: str
 
 
+class ChangeEmailRequestIn(ApiModel):
+    email: str
+
+
+class ChangeEmailVerifyIn(ApiModel):
+    email: str
+    code: str
+
+
 class MateriIn(ApiModel):
     guru_id: int
     mata_pelajaran_id: int
@@ -48,7 +57,7 @@ class TugasIn(MateriIn):
 class PengumpulanTugasIn(ApiModel):
     tugas_id: int
     siswa_id: int
-    file_jawaban: str = Field(max_length=500)
+    file_jawaban: str = Field(default="", max_length=500)
     file_name: str | None = Field(default=None, max_length=255)
     waktu_kumpul: datetime
     status: Literal["dikumpulkan", "terlambat", "dinilai"]
@@ -58,12 +67,18 @@ class PengumpulanTugasIn(ApiModel):
     dinilai_at: datetime | None = None
 
 
+class NilaiTugasIn(ApiModel):
+    nilai: float = Field(ge=0, le=100)
+    catatan_guru: str | None = None
+
+
 class BankSoalIn(ApiModel):
     guru_id: int
     mata_pelajaran_id: int
     judul: str = Field(max_length=255)
     deskripsi: str
-    file_path: str = Field(max_length=500)
+    file_path: str | None = Field(default=None, max_length=500)
+    file_name: str | None = Field(default=None, max_length=255)
 
 
 class NilaiSemesterIn(ApiModel):

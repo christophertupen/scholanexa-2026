@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../Landingpage/models/user_profile.dart';
-import '../../Landingpage/state/providers.dart';
+import '../../shared/models/user_profile.dart';
+import '../../auth/state/providers.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import 'app_avatar.dart';

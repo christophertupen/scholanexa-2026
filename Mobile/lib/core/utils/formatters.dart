@@ -30,6 +30,9 @@ abstract final class AppFormatters {
   static String tanggalPendek(DateTime value) =>
       DateFormat('d MMM yyyy', 'id_ID').format(value);
 
+  static String bulanTahun(DateTime value) =>
+      DateFormat('MMMM yyyy', 'id_ID').format(value);
+
   static String jam(DateTime value) => DateFormat('HH:mm').format(value);
 
   static String jamRentang(DateTime mulai, DateTime selesai) =>

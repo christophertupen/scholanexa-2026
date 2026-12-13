@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+
+import '../../core/theme/app_colors.dart';
+
+/// Navigasi bawah empat tab Orang Tua.
+class OrtuBottomNav extends StatelessWidget {
+  const OrtuBottomNav({
+    super.key,
+    required this.currentIndex,
+    required this.onSelected,
+  });
+
+  final int currentIndex;
+  final ValueChanged<int> onSelected;
+
+  static const List<(IconData, IconData, String)> _items = [
+    (Icons.home_outlined, Icons.home_rounded, 'Beranda'),
+    (Icons.child_care_outlined, Icons.child_care_rounded, 'Anak'),
+    (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'Tagihan'),
+    (Icons.person_outline_rounded, Icons.person_rounded, 'Akun'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: Row(
+            children: [
+              for (var index = 0; index < _items.length; index++)
+                Expanded(
+                  child: _NavItem(
+                    key: Key('ortu-tab-${_items[index].$3.toLowerCase()}'),
+                    icon: _items[index].$1,
+                    activeIcon: _items[index].$2,
+                    label: _items[index].$3,
+                    active: index == currentIndex,
+                    onTap: () => onSelected(index),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    super.key,
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? AppColors.purple : AppColors.textTertiary;
+
+    return InkResponse(
+      onTap: onTap,
+      radius: 34,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(active ? activeIcon : icon, size: 23, color: color),
+          const SizedBox(height: 3),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.2,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 3),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: active ? 14 : 0,
+            height: 3,
+            decoration: BoxDecoration(
+              color: AppColors.purple,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

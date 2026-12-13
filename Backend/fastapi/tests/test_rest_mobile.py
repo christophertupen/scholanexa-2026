@@ -13,12 +13,13 @@ from app.models import (
     Materi,
     NilaiSemester,
     PengumpulanTugas,
+    Siswa,
     Tagihan,
     Tugas,
 )
 from app.utils import now_local
 from tests.test_graphql import issue_session_token
-from tests.test_graphql_queries import build_scenario, gql_ctx
+from tests.test_graphql_queries import add_kelas, build_scenario, gql_ctx
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -285,6 +286,59 @@ def test_siswa_hanya_melihat_data_kelas_dan_dirinya() -> None:
     asyncio.run(scenario())
 
 
+def test_orang_tua_hanya_melihat_absensi_anak_tertaut() -> None:
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+
+            async with session_factory() as session:
+                jadwal_a = await session.scalar(
+                    select(Jadwal.id)
+                    .where(Jadwal.kelas_id == data.kelas_a)
+                    .limit(1)
+                )
+
+            absensi_a = await _add_absensi(
+                session_factory,
+                jadwal_id=jadwal_a,
+                siswa_id=data.siswa_a,
+                guru_id=data.guru_a,
+            )
+            absensi_b = await _add_absensi(
+                session_factory,
+                jadwal_id=jadwal_a,
+                siswa_id=data.siswa_b,
+                guru_id=data.guru_a,
+            )
+
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+
+            res = await client.get("/api/absensi", headers=headers)
+            assert res.status_code == 200, res.text
+            assert [row["id"] for row in _data(res.json())] == [absensi_a]
+
+            res_anak = await client.get(
+                f"/api/absensi?siswa_id={data.siswa_a}", headers=headers
+            )
+            assert res_anak.status_code == 200, res_anak.text
+            assert [row["id"] for row in _data(res_anak.json())] == [absensi_a]
+
+            res_bukan_anak = await client.get(
+                f"/api/absensi?siswa_id={data.siswa_b}", headers=headers
+            )
+            assert res_bukan_anak.status_code == 403
+
+            token_b = await issue_session_token(
+                session_factory, data.ortu_b_user
+            )
+            res_b = await client.get("/api/absensi", headers=_auth(token_b))
+            assert res_b.status_code == 200, res_b.text
+            assert [row["id"] for row in _data(res_b.json())] == [absensi_b]
+
+    asyncio.run(scenario())
+
+
 def test_siswa_mengumpulkan_tugas_miliknya_dan_tidak_bisa_menilai() -> None:
     async def scenario() -> None:
         async with gql_ctx() as (client, session_factory, _):
@@ -526,5 +580,478 @@ def test_upload_materi_tugas_dan_jawaban(monkeypatch, tmp_path) -> None:
                 files={"file": ("besar.pdf", b"123456", "application/pdf")},
             )
             assert res_besar.status_code == 422, res_besar.text
+
+    asyncio.run(scenario())
+
+
+def test_orang_tua_melihat_nilai_anak_tertaut() -> None:
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            nilai_a = await _add_nilai(
+                session_factory,
+                siswa_id=data.siswa_a,
+                mata_pelajaran_id=data.mapel_1,
+                guru_id=data.guru_a,
+                kelas_id=data.kelas_a,
+                tahun_ajaran_id=data.ta,
+            )
+            nilai_b = await _add_nilai(
+                session_factory,
+                siswa_id=data.siswa_b,
+                mata_pelajaran_id=data.mapel_1,
+                guru_id=data.guru_b,
+                kelas_id=data.kelas_b,
+                tahun_ajaran_id=data.ta,
+            )
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+
+            res = await client.get("/api/nilai-semester", headers=headers)
+            assert res.status_code == 200, res.text
+            assert [row["id"] for row in _data(res.json())] == [nilai_a]
+
+            res_show = await client.get(
+                f"/api/nilai-semester/{nilai_a}", headers=headers
+            )
+            assert res_show.status_code == 200, res_show.text
+
+            res_lain = await client.get(
+                f"/api/nilai-semester/{nilai_b}", headers=headers
+            )
+            assert res_lain.status_code == 403
+
+            res_filter = await client.get(
+                f"/api/nilai-semester?siswa_id={data.siswa_b}", headers=headers
+            )
+            assert res_filter.status_code == 403
+
+    asyncio.run(scenario())
+
+
+def test_alur_pembelajaran_inti_end_to_end() -> None:
+    """Guru membuat materi/tugas, siswa mengumpulkan, guru menilai, siswa melihat."""
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            headers_guru = _auth(
+                await issue_session_token(session_factory, data.guru_a_user)
+            )
+            headers_siswa = _auth(
+                await issue_session_token(session_factory, data.siswa_a_user)
+            )
+            headers_ortu = _auth(
+                await issue_session_token(session_factory, data.ortu_a_user)
+            )
+
+            # 1. Guru membuat materi dan tugas lewat REST.
+            res_materi = await client.post(
+                "/api/materi",
+                headers=headers_guru,
+                json={
+                    "guru_id": data.guru_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "kelas_id": data.kelas_a,
+                    "judul": "Materi E2E",
+                    "deskripsi": "Materi alur inti",
+                },
+            )
+            assert res_materi.status_code in (200, 201), res_materi.text
+            materi_id = res_materi.json()["id"]
+
+            res_tugas = await client.post(
+                "/api/tugas",
+                headers=headers_guru,
+                json={
+                    "guru_id": data.guru_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "kelas_id": data.kelas_a,
+                    "judul": "Tugas E2E",
+                    "deadline": (now_local() + timedelta(days=2)).isoformat(),
+                },
+            )
+            assert res_tugas.status_code in (200, 201), res_tugas.text
+            tugas_id = res_tugas.json()["id"]
+
+            # 2. Siswa di kelas tersebut melihat materi dan tugas.
+            res = await client.get("/api/materi", headers=headers_siswa)
+            assert res.status_code == 200, res.text
+            assert materi_id in [row["id"] for row in _data(res.json())]
+
+            res = await client.get(f"/api/tugas/{tugas_id}", headers=headers_siswa)
+            assert res.status_code == 200, res.text
+            assert res.json()["judul"] == "Tugas E2E"
+
+            # 3. Siswa mengumpulkan tanpa `file_jawaban` (default kosong).
+            res_kumpul = await client.post(
+                "/api/pengumpulan-tugas",
+                headers=headers_siswa,
+                json={
+                    "tugas_id": tugas_id,
+                    "siswa_id": data.siswa_a,
+                    "waktu_kumpul": now_local().isoformat(),
+                    "status": "dikumpulkan",
+                },
+            )
+            assert res_kumpul.status_code in (200, 201), res_kumpul.text
+
+            async with session_factory() as session:
+                row = await session.scalar(
+                    select(PengumpulanTugas).where(
+                        PengumpulanTugas.tugas_id == tugas_id,
+                        PengumpulanTugas.siswa_id == data.siswa_a,
+                    )
+                )
+                assert row is not None
+                assert row.status == "dikumpulkan"
+                assert row.file_jawaban == ""
+                pengumpulan_id = row.id
+
+            # 4. Guru memberi nilai + catatan lewat endpoint penilaian.
+            res_nilai_tugas = await client.patch(
+                f"/api/pengumpulan-tugas/{pengumpulan_id}/nilai",
+                headers=headers_guru,
+                json={"nilai": 90, "catatan_guru": "Kerja bagus"},
+            )
+            assert res_nilai_tugas.status_code == 200, res_nilai_tugas.text
+            body = res_nilai_tugas.json()
+            assert body["status"] == "dinilai"
+            assert Decimal(str(body["nilai"])) == Decimal("90")
+            assert body["catatan_guru"] == "Kerja bagus"
+
+            # 5. Siswa melihat nilai tugas dan nilai semester.
+            res = await client.get(f"/api/tugas/{tugas_id}", headers=headers_siswa)
+            assert res.status_code == 200, res.text
+            pengumpulan = res.json()["pengumpulanTugas"]
+            assert len(pengumpulan) == 1
+            assert pengumpulan[0]["status"] == "dinilai"
+            assert Decimal(str(pengumpulan[0]["nilai"])) == Decimal("90")
+
+            res_nilai_semester = await client.post(
+                "/api/nilai-semester",
+                headers=headers_guru,
+                json={
+                    "siswa_id": data.siswa_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "guru_id": data.guru_a,
+                    "kelas_id": data.kelas_a,
+                    "tahun_ajaran_id": data.ta,
+                    "semester": "ganjil",
+                    "nilai": 90,
+                    "status_lulus": "lulus",
+                },
+            )
+            assert res_nilai_semester.status_code in (200, 201), (
+                res_nilai_semester.text
+            )
+            nilai_baru = res_nilai_semester.json()
+            assert nilai_baru["status_lulus"] == "lulus"
+
+            res = await client.get("/api/nilai-semester", headers=headers_siswa)
+            assert res.status_code == 200, res.text
+            rows = _data(res.json())
+            assert any(
+                row["mata_pelajaran_id"] == data.mapel_1
+                and Decimal(str(row["nilai"])) == Decimal("90")
+                and row["status_lulus"] == "lulus"
+                for row in rows
+            )
+
+            # Status kelulusan dapat diubah kembali menjadi belum ditentukan.
+            res_patch = await client.patch(
+                f"/api/nilai-semester/{nilai_baru['id']}",
+                headers=headers_guru,
+                json={
+                    "siswa_id": data.siswa_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "guru_id": data.guru_a,
+                    "kelas_id": data.kelas_a,
+                    "tahun_ajaran_id": data.ta,
+                    "semester": "ganjil",
+                    "nilai": 90,
+                    "status_lulus": None,
+                },
+            )
+            assert res_patch.status_code == 200, res_patch.text
+            assert res_patch.json()["status_lulus"] is None
+
+            # 6. Orang tua melihat nilai anak yang tertaut.
+            res = await client.get(
+                f"/api/nilai-semester?siswa_id={data.siswa_a}",
+                headers=headers_ortu,
+            )
+            assert res.status_code == 200, res.text
+            assert any(
+                row["mata_pelajaran_id"] == data.mapel_1
+                for row in _data(res.json())
+            )
+
+    asyncio.run(scenario())
+
+
+def test_absensi_guru_hanya_jadwal_miliknya_dan_idempoten() -> None:
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            headers_a = _auth(
+                await issue_session_token(session_factory, data.guru_a_user)
+            )
+            headers_b = _auth(
+                await issue_session_token(session_factory, data.guru_b_user)
+            )
+            tanggal = "2026-12-01"
+
+            # Siswa ganda dalam satu kiriman ditolak.
+            res = await client.post(
+                "/api/absensi/bulk",
+                headers=headers_a,
+                json={
+                    "jadwal_id": data.jadwal_a,
+                    "tanggal": tanggal,
+                    "items": [
+                        {"siswa_id": data.siswa_a, "status_kehadiran": "hadir"},
+                        {"siswa_id": data.siswa_a, "status_kehadiran": "sakit"},
+                    ],
+                },
+            )
+            assert res.status_code == 422, res.text
+
+            body = {
+                "jadwal_id": data.jadwal_a,
+                "tanggal": tanggal,
+                "items": [{"siswa_id": data.siswa_a, "status_kehadiran": "hadir"}],
+            }
+            res = await client.post(
+                "/api/absensi/bulk", headers=headers_a, json=body
+            )
+            assert res.status_code == 201, res.text
+            absensi_id = res.json()[0]["id"]
+
+            # Simpan ulang memperbarui baris yang sama, bukan membuat duplikat.
+            body["items"][0]["status_kehadiran"] = "izin"
+            res = await client.post(
+                "/api/absensi/bulk", headers=headers_a, json=body
+            )
+            assert res.status_code == 201, res.text
+            assert res.json()[0]["id"] == absensi_id
+
+            # Guru A tidak boleh mengisi absensi pada jadwal guru B.
+            res = await client.post(
+                "/api/absensi/bulk",
+                headers=headers_a,
+                json={
+                    "jadwal_id": data.jadwal_b,
+                    "tanggal": tanggal,
+                    "items": [
+                        {"siswa_id": data.siswa_b, "status_kehadiran": "hadir"}
+                    ],
+                },
+            )
+            assert res.status_code == 403, res.text
+
+            # Siswa dari kelas lain ditolak.
+            res = await client.post(
+                "/api/absensi/bulk",
+                headers=headers_a,
+                json={
+                    "jadwal_id": data.jadwal_a,
+                    "tanggal": tanggal,
+                    "items": [
+                        {"siswa_id": data.siswa_b, "status_kehadiran": "hadir"}
+                    ],
+                },
+            )
+            assert res.status_code == 422, res.text
+
+            # Guru B tidak boleh membaca absensi jadwal guru A.
+            res = await client.get(
+                f"/api/absensi?jadwal_id={data.jadwal_a}", headers=headers_b
+            )
+            assert res.status_code == 403, res.text
+
+            # Daftar tanpa filter hanya berisi jadwal milik guru B (kosong).
+            res = await client.get("/api/absensi", headers=headers_b)
+            assert res.status_code == 200, res.text
+            assert _data(res.json()) == []
+
+            # Guru B tidak boleh mengubah atau menghapus absensi guru A.
+            res = await client.put(
+                f"/api/absensi/{absensi_id}",
+                headers=headers_b,
+                json={
+                    "jadwal_id": data.jadwal_a,
+                    "siswa_id": data.siswa_a,
+                    "guru_id": data.guru_a,
+                    "tanggal": tanggal,
+                    "status_kehadiran": "alpa",
+                },
+            )
+            assert res.status_code == 403, res.text
+
+            res = await client.delete(
+                f"/api/absensi/{absensi_id}", headers=headers_b
+            )
+            assert res.status_code == 403, res.text
+
+            # Guru A melihat data miliknya dan bisa menghapusnya.
+            res = await client.get(
+                f"/api/absensi?jadwal_id={data.jadwal_a}", headers=headers_a
+            )
+            assert res.status_code == 200, res.text
+            rows = _data(res.json())
+            assert [row["id"] for row in rows] == [absensi_id]
+            assert rows[0]["status_kehadiran"] == "izin"
+
+            res = await client.delete(
+                f"/api/absensi/{absensi_id}", headers=headers_a
+            )
+            assert res.status_code == 200, res.text
+
+    asyncio.run(scenario())
+
+
+def test_bank_soal_guru_pemilik_dan_siswa_kelas_12(
+    monkeypatch, tmp_path
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            kelas_12 = await add_kelas(session_factory, data.ta, "12-A", 12)
+
+            # Jadikan siswa A sebagai siswa kelas 12.
+            async with session_factory() as session:
+                siswa = await session.get(Siswa, data.siswa_a)
+                assert siswa is not None
+                siswa.kelas_id = kelas_12
+                await session.commit()
+
+            headers_a = _auth(
+                await issue_session_token(session_factory, data.guru_a_user)
+            )
+            headers_b = _auth(
+                await issue_session_token(session_factory, data.guru_b_user)
+            )
+            headers_siswa_12 = _auth(
+                await issue_session_token(session_factory, data.siswa_a_user)
+            )
+            headers_siswa_11 = _auth(
+                await issue_session_token(session_factory, data.siswa_b_user)
+            )
+
+            # Guru A membuat bank soal (berkas menyusul lewat endpoint upload).
+            res = await client.post(
+                "/api/bank-soal",
+                headers=headers_a,
+                json={
+                    "guru_id": data.guru_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "judul": "Soal SNBT Penalaran Umum",
+                    "deskripsi": "Paket latihan 1",
+                },
+            )
+            assert res.status_code == 201, res.text
+            bank_soal = res.json()
+            bank_soal_id = bank_soal["id"]
+            assert bank_soal["file_path"] is None
+            assert bank_soal["guru_id"] == data.guru_a
+
+            # Guru A melihat daftar miliknya; guru B tidak.
+            res = await client.get("/api/bank-soal", headers=headers_a)
+            assert res.status_code == 200, res.text
+            assert [row["id"] for row in _data(res.json())] == [bank_soal_id]
+
+            res = await client.get("/api/bank-soal", headers=headers_b)
+            assert res.status_code == 200, res.text
+            assert _data(res.json()) == []
+
+            # Guru B tidak boleh mengubah, mengunggah, atau menghapus.
+            res = await client.patch(
+                f"/api/bank-soal/{bank_soal_id}",
+                headers=headers_b,
+                json={
+                    "guru_id": data.guru_b,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "judul": "Diubah guru lain",
+                    "deskripsi": "Tidak boleh",
+                },
+            )
+            assert res.status_code == 403, res.text
+
+            res = await client.post(
+                f"/api/bank-soal/{bank_soal_id}/upload",
+                headers=headers_b,
+                files={
+                    "file": ("soal.pdf", b"%PDF-1.4 guru b", "application/pdf")
+                },
+            )
+            assert res.status_code == 403, res.text
+
+            res = await client.delete(
+                f"/api/bank-soal/{bank_soal_id}", headers=headers_b
+            )
+            assert res.status_code == 403, res.text
+
+            # Siswa kelas 11 ditolak sejak daftar.
+            res = await client.get("/api/bank-soal", headers=headers_siswa_11)
+            assert res.status_code == 403, res.text
+            res = await client.get(
+                f"/api/bank-soal/{bank_soal_id}", headers=headers_siswa_11
+            )
+            assert res.status_code == 403, res.text
+
+            # Selain PDF ditolak.
+            res = await client.post(
+                f"/api/bank-soal/{bank_soal_id}/upload",
+                headers=headers_a,
+                files={"file": ("soal.txt", b"bukan pdf", "text/plain")},
+            )
+            assert res.status_code == 422, res.text
+
+            # Guru A mengunggah PDF.
+            res = await client.post(
+                f"/api/bank-soal/{bank_soal_id}/upload",
+                headers=headers_a,
+                files={
+                    "file": ("soal.pdf", b"%PDF-1.4 isi soal", "application/pdf")
+                },
+            )
+            assert res.status_code == 200, res.text
+            bank_soal = res.json()
+            file_path = bank_soal["file_path"]
+            assert file_path.startswith("/api/uploads/bank-soal/")
+            assert bank_soal["file_name"] == "soal.pdf"
+
+            # Siswa kelas 12 dapat melihat daftar dan detail.
+            res = await client.get("/api/bank-soal", headers=headers_siswa_12)
+            assert res.status_code == 200, res.text
+            assert [row["id"] for row in _data(res.json())] == [bank_soal_id]
+
+            res = await client.get(
+                f"/api/bank-soal/{bank_soal_id}", headers=headers_siswa_12
+            )
+            assert res.status_code == 200, res.text
+
+            # Unduh: kelas 12 dan guru pemilik boleh, kelas 11/guru lain tidak.
+            res = await client.get(file_path, headers=headers_siswa_12)
+            assert res.status_code == 200, res.text
+            assert res.content.startswith(b"%PDF")
+
+            res = await client.get(file_path, headers=headers_siswa_11)
+            assert res.status_code == 403, res.text
+
+            res = await client.get(file_path, headers=headers_b)
+            assert res.status_code == 403, res.text
+
+            res = await client.get(file_path, headers=headers_a)
+            assert res.status_code == 200, res.text
+
+            # Guru A menghapus bank soal miliknya.
+            res = await client.delete(
+                f"/api/bank-soal/{bank_soal_id}", headers=headers_a
+            )
+            assert res.status_code == 200, res.text
 
     asyncio.run(scenario())

@@ -1,5 +1,5 @@
-import 'package:projek/Siswa/data/jadwal_repository.dart';
-import 'package:projek/Siswa/models/jadwal_item.dart';
+import 'package:projek/siswa/data/jadwal_repository.dart';
+import 'package:projek/shared/models/jadwal_item.dart';
 
 class FakeJadwalRepository implements JadwalRepository {
   FakeJadwalRepository({this.items = const []});

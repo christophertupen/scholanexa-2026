@@ -28,8 +28,15 @@ from .models import (
     User,
 )
 from .ratelimit import limiter
-from .schemas import RegisterIn, ResendOtpIn, VerifyOtpIn
-from .security import build_login_response, password_hasher
+from .schemas import (
+    ChangeEmailRequestIn,
+    ChangeEmailVerifyIn,
+    RegisterIn,
+    ResendOtpIn,
+    VerifyOtpIn,
+)
+from .security import CurrentUser, build_login_response, password_hasher
+from .serializers import serialize_user
 from .utils import now_local
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
@@ -37,6 +44,7 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 auth_register_router = APIRouter(prefix="/auth", tags=["auth"])
 
 OTP_PURPOSE = "registrasi"
+OTP_PURPOSE_GANTI_EMAIL = "ganti_email"
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 3
 OTP_RESEND_SECONDS = 60
@@ -65,25 +73,27 @@ def _generate_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"
 
 
-async def send_otp_email(to_email: str, name: str, code: str) -> None:
+async def send_otp_email(
+    to_email: str, name: str, code: str, *, konteks: str = "verifikasi email"
+) -> None:
     text = (
         f"Halo {name},\n\n"
-        f"Kode verifikasi ScholaNexa Anda adalah: {code}\n"
+        f"Kode {konteks} ScholaNexa Anda adalah: {code}\n"
         f"Kode berlaku {OTP_TTL_SECONDS // 60} menit dan hanya dapat dipakai sekali.\n\n"
-        "Jika Anda tidak merasa mendaftar, abaikan email ini."
+        "Jika Anda tidak merasa melakukan permintaan ini, abaikan email ini."
     )
     html = (
         f"<p>Halo {name},</p>"
-        "<p>Kode verifikasi ScholaNexa Anda adalah:</p>"
+        f"<p>Kode {konteks} ScholaNexa Anda adalah:</p>"
         f"<p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">{code}</p>"
         f"<p>Kode berlaku {OTP_TTL_SECONDS // 60} menit dan hanya dapat dipakai sekali.</p>"
-        "<p>Jika Anda tidak merasa mendaftar, abaikan email ini.</p>"
+        "<p>Jika Anda tidak merasa melakukan permintaan ini, abaikan email ini.</p>"
     )
 
     message = EmailMessage()
     message["From"] = formataddr((settings.mail_from_name, settings.mail_from_address))
     message["To"] = to_email
-    message["Subject"] = "Kode Verifikasi ScholaNexa"
+    message["Subject"] = f"Kode {konteks.title()} ScholaNexa"
     message.set_content(text)
     message.add_alternative(html, subtype="html")
 
@@ -176,23 +186,31 @@ async def _sync_spatie_role(db: AsyncSession, user: User) -> None:
         )
 
 
-async def _latest_otp(db: AsyncSession, user_id: int) -> EmailOtp | None:
+async def _latest_otp(
+    db: AsyncSession, user_id: int, purpose: str = OTP_PURPOSE
+) -> EmailOtp | None:
     return await db.scalar(
         select(EmailOtp)
         .where(
             EmailOtp.user_id == user_id,
-            EmailOtp.purpose == OTP_PURPOSE,
+            EmailOtp.purpose == purpose,
             EmailOtp.consumed_at.is_(None),
         )
         .order_by(EmailOtp.id.desc())
     )
 
 
-async def _store_otp(db: AsyncSession, user: User) -> tuple[EmailOtp, str]:
+async def _store_otp(
+    db: AsyncSession,
+    user: User,
+    purpose: str = OTP_PURPOSE,
+    email_target: str | None = None,
+) -> tuple[EmailOtp, str]:
     now = now_local()
     await db.execute(
         delete(EmailOtp).where(
             EmailOtp.user_id == user.id,
+            EmailOtp.purpose == purpose,
             EmailOtp.consumed_at.is_(None),
         )
     )
@@ -200,9 +218,9 @@ async def _store_otp(db: AsyncSession, user: User) -> tuple[EmailOtp, str]:
     code = _generate_code()
     otp = EmailOtp(
         user_id=user.id,
-        purpose=OTP_PURPOSE,
-        email_target=user.email,
-        code_hash=_hash_otp(user.id, OTP_PURPOSE, code),
+        purpose=purpose,
+        email_target=email_target or user.email,
+        code_hash=_hash_otp(user.id, purpose, code),
         expires_at=now + timedelta(seconds=OTP_TTL_SECONDS),
         attempts=0,
         last_sent_at=now,
@@ -467,3 +485,169 @@ async def resend_otp(
     )
 
     return generic
+
+
+# ---------------------------------------------------------------------------
+# Ganti email dengan verifikasi OTP
+# ---------------------------------------------------------------------------
+
+
+@auth_register_router.post("/change-email/request")
+async def change_email_request(
+    payload: ChangeEmailRequestIn,
+    user: CurrentUser,
+    db: DbSession,
+    request: Request,
+) -> dict:
+    """Kirim kode OTP ke email baru yang diminta pengguna yang sudah login."""
+    limiter.check(request, "change_email_request", 5)
+
+    email = _normalize_email(payload.email)
+    email_sekarang = _normalize_email(user.email)
+
+    if not EMAIL_PATTERN.match(email):
+        raise validation_error("email", "Format email tidak valid.")
+
+    if email == email_sekarang:
+        raise validation_error(
+            "email", "Email baru tidak boleh sama dengan email saat ini."
+        )
+
+    existing = await db.scalar(
+        select(User).where(func.lower(User.email) == email, User.id != user.id)
+    )
+
+    if existing is not None:
+        raise validation_error("email", "Email sudah digunakan akun lain.")
+
+    now = now_local()
+    otp = await _latest_otp(db, user.id, OTP_PURPOSE_GANTI_EMAIL)
+
+    if (
+        otp is not None
+        and otp.email_target == email
+        and otp.last_sent_at is not None
+    ):
+        elapsed = (now - otp.last_sent_at).total_seconds()
+
+        if elapsed < OTP_RESEND_SECONDS:
+            remaining = int(OTP_RESEND_SECONDS - elapsed) + 1
+            raise ApiError(
+                429,
+                f"Tunggu {remaining} detik sebelum meminta kode lagi.",
+            )
+
+    otp, code = await _store_otp(db, user, OTP_PURPOSE_GANTI_EMAIL, email)
+    await db.commit()
+
+    email_sent = True
+
+    try:
+        await send_otp_email(email, user.name, code, konteks="perubahan email")
+    except Exception:  # noqa: BLE001 - permintaan tetap tersimpan
+        email_sent = False
+
+    await log_activity(
+        db,
+        aksi="permintaan_ganti_email",
+        deskripsi=f"Permintaan ganti email {email_sekarang} -> {email}.",
+        user_id=user.id,
+        role=user.role,
+        request=request,
+        subject_type=USER_MODEL,
+        subject_id=user.id,
+        properties={
+            "email_lama": email_sekarang,
+            "email_baru": email,
+            "email_sent": email_sent,
+        },
+    )
+
+    return {
+        "email": email,
+        "otp_expires_in": OTP_TTL_SECONDS,
+        "email_sent": email_sent,
+        "message": (
+            f"Kode OTP telah dikirim ke {email}."
+            if email_sent
+            else "Kode OTP gagal dikirim. Silakan minta kode ulang."
+        ),
+    }
+
+
+@auth_register_router.post("/change-email/verify")
+async def change_email_verify(
+    payload: ChangeEmailVerifyIn,
+    user: CurrentUser,
+    db: DbSession,
+    request: Request,
+) -> dict:
+    """Verifikasi kode OTP lalu perbarui email akun."""
+    limiter.check(request, "change_email_verify", 10)
+
+    email = _normalize_email(payload.email)
+    code = payload.code.strip()
+
+    if not CODE_PATTERN.match(code):
+        raise validation_error("code", "Kode OTP harus 6 digit angka.")
+
+    otp = await _latest_otp(db, user.id, OTP_PURPOSE_GANTI_EMAIL)
+    now = now_local()
+
+    if (
+        otp is None
+        or otp.expires_at <= now
+        or _normalize_email(otp.email_target) != email
+    ):
+        raise validation_error(
+            "code", "Kode OTP tidak valid atau sudah kedaluwarsa."
+        )
+
+    if otp.attempts >= OTP_MAX_ATTEMPTS:
+        raise ApiError(
+            429,
+            "Terlalu banyak percobaan. Silakan minta kode OTP baru.",
+        )
+
+    if not _otp_matches(user.id, OTP_PURPOSE_GANTI_EMAIL, code, otp.code_hash):
+        otp.attempts += 1
+        otp.updated_at = now
+        await db.commit()
+        raise validation_error("code", "Kode OTP salah.")
+
+    # Bisa saja email baru sudah dipakai akun lain sejak kode dikirim.
+    existing = await db.scalar(
+        select(User).where(func.lower(User.email) == email, User.id != user.id)
+    )
+
+    if existing is not None:
+        otp.consumed_at = now
+        otp.updated_at = now
+        await db.commit()
+        raise validation_error("email", "Email sudah digunakan akun lain.")
+
+    email_lama = user.email
+    otp.consumed_at = now
+    otp.updated_at = now
+    user.email = email
+    user.email_verified_at = now
+    user.updated_at = now
+    await db.commit()
+
+    await log_activity(
+        db,
+        aksi="ganti_email",
+        deskripsi=f"Email akun diubah dari {email_lama} menjadi {email}.",
+        user_id=user.id,
+        role=user.role,
+        request=request,
+        subject_type=USER_MODEL,
+        subject_id=user.id,
+        properties={"email_lama": email_lama, "email_baru": email},
+    )
+
+    return {
+        "message": "Email berhasil diperbarui.",
+        "email": email,
+        "user": serialize_user(user),
+    }

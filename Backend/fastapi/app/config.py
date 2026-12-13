@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     otp_secret: str | None = None
     upload_dir: str = "storage/uploads"
 
+    # Origin Flutter web (dipisah koma). Default "*" untuk pengembangan lokal.
+    cors_allow_origins: str = "*"
+
     @property
     def otp_signing_secret(self) -> str:
         """Rahasia HMAC untuk hash OTP; fallback ke JWT_SECRET."""

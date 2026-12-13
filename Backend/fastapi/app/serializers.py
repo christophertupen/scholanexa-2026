@@ -314,6 +314,7 @@ def serialize_bank_soal(row: BankSoal) -> dict:
         "judul": row.judul,
         "deskripsi": row.deskripsi,
         "file_path": row.file_path,
+        "file_name": row.file_name,
         "guru": serialize_guru(row.guru),
         "mata_pelajaran": serialize_mata_pelajaran(row.mata_pelajaran),
         **_timestamps(row),

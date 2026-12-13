@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projek/Landingpage/otp_page.dart';
-import 'package:projek/Landingpage/state/providers.dart';
-import 'package:projek/Landingpage/widgets/scholanexa_logo.dart';
-import 'package:projek/Siswa/models/jadwal_item.dart';
-import 'package:projek/Siswa/models/tugas_ringkasan.dart';
-import 'package:projek/Siswa/state/belajar_providers.dart';
-import 'package:projek/Siswa/state/jadwal_providers.dart';
-import 'package:projek/Siswa/state/ringkasan_providers.dart';
+import 'package:projek/auth/pages/otp_page.dart';
+import 'package:projek/auth/state/providers.dart';
+import 'package:projek/auth/widgets/scholanexa_logo.dart';
+import 'package:projek/shared/models/jadwal_item.dart';
+import 'package:projek/siswa/models/tugas_ringkasan.dart';
+import 'package:projek/siswa/state/belajar_providers.dart';
+import 'package:projek/siswa/state/jadwal_providers.dart';
+import 'package:projek/siswa/state/ringkasan_providers.dart';
 import 'package:projek/app.dart';
 import 'package:projek/core/network/api_exception.dart';
 import 'package:projek/core/theme/app_theme.dart';
@@ -33,6 +33,7 @@ Future<void> _pumpApp(
       overrides: [
         tokenStorageProvider.overrideWithValue(tokenStore),
         authRepositoryProvider.overrideWithValue(repository),
+        googleAuthClientProvider.overrideWithValue(FakeGoogleAuthClient()),
         jadwalRepositoryProvider.overrideWithValue(
           jadwalRepository ?? FakeJadwalRepository(),
         ),

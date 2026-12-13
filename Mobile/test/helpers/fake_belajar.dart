@@ -1,22 +1,27 @@
 import 'dart:typed_data';
 
-import 'package:projek/Siswa/data/belajar_repository.dart';
-import 'package:projek/Siswa/models/materi_item.dart';
-import 'package:projek/Siswa/models/tugas_item.dart';
+import 'package:projek/siswa/data/belajar_repository.dart';
+import 'package:projek/siswa/models/bank_soal_item.dart';
+import 'package:projek/siswa/models/materi_item.dart';
+import 'package:projek/siswa/models/tugas_item.dart';
 import 'package:projek/core/files/berkas_picker.dart';
 
 class FakeBelajarRepository implements BelajarRepository {
   FakeBelajarRepository({
     this.materiItems = const [],
     this.tugasItems = const [],
+    this.bankSoalItems = const [],
   });
 
   List<MateriItem> materiItems;
   List<TugasItem> tugasItems;
+  List<BankSoalItem> bankSoalItems;
   Object? materiError;
   Object? tugasError;
+  Object? bankSoalError;
   int materiCalls = 0;
   int tugasCalls = 0;
+  int bankSoalCalls = 0;
   int kumpulCalls = 0;
   int gantiCalls = 0;
   BerkasTerpilih? lastBerkas;
@@ -31,6 +36,17 @@ class FakeBelajarRepository implements BelajarRepository {
     }
 
     return materiItems;
+  }
+
+  @override
+  Future<List<BankSoalItem>> bankSoal() async {
+    bankSoalCalls++;
+
+    if (bankSoalError != null) {
+      throw bankSoalError!;
+    }
+
+    return bankSoalItems;
   }
 
   @override
@@ -146,6 +162,28 @@ MateriItem materiItem({
     guru: guru,
     fileName: fileName,
     createdAt: createdAt ?? DateTime(2026, 11, 2),
+  );
+}
+
+BankSoalItem bankSoalItem({
+  int id = 1,
+  String judul = 'Paket Soal SNBT Penalaran Umum',
+  String? deskripsi = 'Latihan soal penalaran umum untuk persiapan SNBT.',
+  String mataPelajaran = 'Matematika',
+  String? guru = 'Drs. Hermawan',
+  String? fileName = 'soal-snbt.pdf',
+  String? filePath = '/api/uploads/bank-soal/soal-snbt.pdf',
+  DateTime? createdAt,
+}) {
+  return BankSoalItem(
+    id: id,
+    judul: judul,
+    deskripsi: deskripsi,
+    mataPelajaran: mataPelajaran,
+    guru: guru,
+    fileName: fileName,
+    filePath: filePath,
+    createdAt: createdAt ?? DateTime(2026, 12, 9),
   );
 }
 

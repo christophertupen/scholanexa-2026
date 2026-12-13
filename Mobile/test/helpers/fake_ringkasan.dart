@@ -1,7 +1,7 @@
-import 'package:projek/Siswa/data/nilai_repository.dart';
-import 'package:projek/Siswa/data/tugas_repository.dart';
-import 'package:projek/Siswa/models/nilai_semester_item.dart';
-import 'package:projek/Siswa/models/tugas_ringkasan.dart';
+import 'package:projek/siswa/data/nilai_repository.dart';
+import 'package:projek/siswa/data/tugas_repository.dart';
+import 'package:projek/shared/models/nilai_semester_item.dart';
+import 'package:projek/siswa/models/tugas_ringkasan.dart';
 
 class FakeTugasRepository implements TugasRepository {
   FakeTugasRepository({

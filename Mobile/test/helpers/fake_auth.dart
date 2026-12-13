@@ -1,9 +1,10 @@
 import 'package:projek/core/network/api_exception.dart';
 import 'package:projek/core/storage/token_storage.dart';
-import 'package:projek/Landingpage/data/auth_repository.dart';
-import 'package:projek/Landingpage/models/auth_session.dart';
-import 'package:projek/Landingpage/models/register_result.dart';
-import 'package:projek/Landingpage/models/user_profile.dart';
+import 'package:projek/auth/data/auth_repository.dart';
+import 'package:projek/auth/data/google_auth_client.dart';
+import 'package:projek/auth/models/auth_session.dart';
+import 'package:projek/auth/models/register_result.dart';
+import 'package:projek/shared/models/user_profile.dart';
 
 class FakeTokenStore implements TokenStore {
   FakeTokenStore({this.token, this.expiresAt});
@@ -50,6 +51,23 @@ class FakeAuthRepository implements AuthRepository {
   int loginCalls = 0;
   String? lastLoginEmail;
 
+  AuthSession? googleSession;
+  ApiException? googleError;
+  int googleCalls = 0;
+  String? lastGoogleIdToken;
+  UserRole? lastGoogleRole;
+  String? lastGoogleNis;
+
+  String forgotMessage =
+      'Jika email terdaftar, kode pengaturan ulang kata sandi telah dikirim.';
+  ApiException? forgotError;
+  int forgotCalls = 0;
+
+  String resetMessage =
+      'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.';
+  ApiException? resetError;
+  int resetCalls = 0;
+
   RegisterResult? registerResult;
   ApiException? registerError;
   int registerCalls = 0;
@@ -68,6 +86,16 @@ class FakeAuthRepository implements AuthRepository {
   ApiException? meError;
   int meCalls = 0;
 
+  String emailChangeMessage = 'Kode OTP telah dikirim ke email baru Anda.';
+  ApiException? emailChangeRequestError;
+  int emailChangeRequestCalls = 0;
+  String? lastEmailChangeEmail;
+
+  UserProfile? emailChangeUser;
+  ApiException? emailChangeVerifyError;
+  int emailChangeVerifyCalls = 0;
+  String? lastEmailChangeCode;
+
   int logoutCalls = 0;
 
   @override
@@ -83,6 +111,51 @@ class FakeAuthRepository implements AuthRepository {
     }
 
     return loginSession!;
+  }
+
+  @override
+  Future<AuthSession> loginWithGoogle({
+    required String idToken,
+    UserRole? role,
+    String? nis,
+  }) async {
+    googleCalls++;
+    lastGoogleIdToken = idToken;
+    lastGoogleRole = role;
+    lastGoogleNis = nis;
+
+    if (googleError != null) {
+      throw googleError!;
+    }
+
+    return googleSession!;
+  }
+
+  @override
+  Future<String> requestPasswordReset({required String email}) async {
+    forgotCalls++;
+
+    if (forgotError != null) {
+      throw forgotError!;
+    }
+
+    return forgotMessage;
+  }
+
+  @override
+  Future<String> resetPassword({
+    required String email,
+    required String code,
+    required String password,
+    required String passwordConfirmation,
+  }) async {
+    resetCalls++;
+
+    if (resetError != null) {
+      throw resetError!;
+    }
+
+    return resetMessage;
   }
 
   @override
@@ -141,8 +214,59 @@ class FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<String> requestEmailChange({required String email}) async {
+    emailChangeRequestCalls++;
+    lastEmailChangeEmail = email;
+
+    if (emailChangeRequestError != null) {
+      throw emailChangeRequestError!;
+    }
+
+    return emailChangeMessage;
+  }
+
+  @override
+  Future<UserProfile> verifyEmailChange({
+    required String email,
+    required String code,
+  }) async {
+    emailChangeVerifyCalls++;
+    lastEmailChangeEmail = email;
+    lastEmailChangeCode = code;
+
+    if (emailChangeVerifyError != null) {
+      throw emailChangeVerifyError!;
+    }
+
+    return emailChangeUser!;
+  }
+
+  @override
   Future<void> logout() async {
     logoutCalls++;
+  }
+}
+
+class FakeGoogleAuthClient implements GoogleAuthClient {
+  GoogleAuthCredential? credential;
+  Object? signInError;
+  int signInCalls = 0;
+  int signOutCalls = 0;
+
+  @override
+  Future<GoogleAuthCredential?> signIn() async {
+    signInCalls++;
+
+    if (signInError != null) {
+      throw signInError!;
+    }
+
+    return credential;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
   }
 }
 

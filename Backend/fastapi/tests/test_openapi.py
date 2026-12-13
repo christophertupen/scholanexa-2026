@@ -15,6 +15,8 @@ REQUIRED_PATHS = [
     "/api/auth/register",
     "/api/auth/verify-otp",
     "/api/auth/resend-otp",
+    "/api/auth/change-email/request",
+    "/api/auth/change-email/verify",
 ]
 
 

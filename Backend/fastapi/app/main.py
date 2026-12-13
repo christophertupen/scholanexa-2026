@@ -2,6 +2,7 @@ import os
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from strawberry.fastapi import GraphQLRouter
 
@@ -11,12 +12,28 @@ from .config import settings
 from .errors import ApiError
 from .gql.context import get_context
 from .gql.schema import schema
+from .uploads import uploads_router
 
 app = FastAPI(
     title=settings.app_name,
     docs_url="/api/docs",
     redoc_url="/api/redoc",
     openapi_url="/api/openapi.json",
+)
+
+_cors_origins = [
+    origin.strip()
+    for origin in settings.cors_allow_origins.split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins or ["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -72,6 +89,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(auth_register_router, prefix="/api")
 app.include_router(academic_router, prefix="/api")
 app.include_router(finance_router, prefix="/api")
+app.include_router(uploads_router, prefix="/api")
 
 _graphql_ide = (
     "graphiql" if os.getenv("GRAPHQL_IDE", "false").strip().lower() == "true" else None
