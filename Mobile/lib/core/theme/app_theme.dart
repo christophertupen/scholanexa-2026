@@ -33,77 +33,77 @@ abstract final class AppTheme {
     );
 
     final textTheme = base.textTheme.copyWith(
-      displaySmall: const TextStyle(
+      displaySmall: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 32,
         fontWeight: FontWeight.w800,
         height: 1.15,
         letterSpacing: -0.6,
         color: AppColors.ink,
       ),
-      headlineMedium: const TextStyle(
+      headlineMedium: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 26,
         fontWeight: FontWeight.w700,
         height: 1.2,
         letterSpacing: -0.4,
         color: AppColors.ink,
       ),
-      headlineSmall: const TextStyle(
+      headlineSmall: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 22,
         fontWeight: FontWeight.w700,
         height: 1.25,
         letterSpacing: -0.3,
         color: AppColors.ink,
       ),
-      titleLarge: const TextStyle(
+      titleLarge: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 20,
         fontWeight: FontWeight.w700,
         height: 1.3,
         letterSpacing: -0.2,
         color: AppColors.ink,
       ),
-      titleMedium: const TextStyle(
+      titleMedium: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 16,
         fontWeight: FontWeight.w600,
         height: 1.35,
         color: AppColors.ink,
       ),
-      titleSmall: const TextStyle(
+      titleSmall: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 14,
         fontWeight: FontWeight.w600,
         height: 1.35,
         color: AppColors.ink,
       ),
-      bodyLarge: const TextStyle(
+      bodyLarge: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 16,
         fontWeight: FontWeight.w400,
         height: 1.5,
         color: AppColors.ink,
       ),
-      bodyMedium: const TextStyle(
+      bodyMedium: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 14,
         fontWeight: FontWeight.w400,
         height: 1.5,
         color: AppColors.textSecondary,
       ),
-      bodySmall: const TextStyle(
+      bodySmall: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 12,
         fontWeight: FontWeight.w400,
         height: 1.45,
         color: AppColors.textSecondary,
       ),
-      labelLarge: const TextStyle(
+      labelLarge: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 15,
         fontWeight: FontWeight.w600,
         height: 1.2,
         color: AppColors.ink,
       ),
-      labelMedium: const TextStyle(
+      labelMedium: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 13,
         fontWeight: FontWeight.w500,
         height: 1.2,
         color: AppColors.textSecondary,
       ),
-      labelSmall: const TextStyle(
+      labelSmall: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
         fontSize: 11,
         fontWeight: FontWeight.w500,
         height: 1.2,
@@ -128,7 +128,7 @@ abstract final class AppTheme {
         centerTitle: false,
         toolbarHeight: 64,
         iconTheme: IconThemeData(color: AppColors.ink, size: 22),
-        titleTextStyle: TextStyle(
+        titleTextStyle: TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 20,
           fontWeight: FontWeight.w700,
@@ -145,7 +145,7 @@ abstract final class AppTheme {
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.md + 2,
         ),
-        hintStyle: const TextStyle(
+        hintStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontSize: 14,
           fontWeight: FontWeight.w400,
           color: AppColors.textTertiary,
@@ -172,7 +172,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.md),
           borderSide: const BorderSide(color: AppColors.red, width: 1.6),
         ),
-        errorStyle: const TextStyle(
+        errorStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontSize: 12,
           fontWeight: FontWeight.w500,
           color: AppColors.red,
@@ -190,7 +190,7 @@ abstract final class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
-          textStyle: const TextStyle(
+          textStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
             fontFamily: 'PlusJakartaSans',
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -206,7 +206,7 @@ abstract final class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.md),
           ),
-          textStyle: const TextStyle(
+          textStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
             fontFamily: 'PlusJakartaSans',
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -218,7 +218,7 @@ abstract final class AppTheme {
           foregroundColor: AppColors.coral,
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
           minimumSize: const Size(0, 36),
-          textStyle: const TextStyle(
+          textStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
             fontFamily: 'PlusJakartaSans',
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -239,12 +239,12 @@ abstract final class AppTheme {
         backgroundColor: AppColors.surface,
         selectedItemColor: AppColors.coral,
         unselectedItemColor: AppColors.textTertiary,
-        selectedLabelStyle: TextStyle(
+        selectedLabelStyle: TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 11,
           fontWeight: FontWeight.w600,
         ),
-        unselectedLabelStyle: TextStyle(
+        unselectedLabelStyle: TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 11,
           fontWeight: FontWeight.w500,
@@ -264,12 +264,12 @@ abstract final class AppTheme {
         indicatorColor: AppColors.ink,
         indicatorSize: TabBarIndicatorSize.tab,
         dividerColor: AppColors.border,
-        labelStyle: TextStyle(
+        labelStyle: TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 14,
           fontWeight: FontWeight.w700,
         ),
-        unselectedLabelStyle: TextStyle(
+        unselectedLabelStyle: TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 14,
           fontWeight: FontWeight.w500,
@@ -277,7 +277,7 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: AppColors.navy,
-        contentTextStyle: const TextStyle(
+        contentTextStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 13,
           fontWeight: FontWeight.w500,
@@ -300,13 +300,13 @@ abstract final class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.xl),
         ),
-        titleTextStyle: const TextStyle(
+        titleTextStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: AppColors.ink,
         ),
-        contentTextStyle: const TextStyle(
+        contentTextStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 14,
           fontWeight: FontWeight.w400,
@@ -334,7 +334,7 @@ abstract final class AppTheme {
         backgroundColor: AppColors.surfaceMuted,
         side: const BorderSide(color: AppColors.border),
         shape: const StadiumBorder(),
-        labelStyle: const TextStyle(
+        labelStyle: const TextStyle(leadingDistribution: TextLeadingDistribution.even,
           fontFamily: 'PlusJakartaSans',
           fontSize: 12,
           fontWeight: FontWeight.w500,

@@ -330,8 +330,8 @@ User Story digunakan untuk menggambarkan kebutuhan pengguna terhadap sistem Scho
 
 |**ID**|**Aktor**|**User Story**|**Manfaat**|
 |---|---|---|---|
-|US-01|Siswa|Sebagai siswa, saya ingin mendaftar dengan nama,<br>email, password, dan NIS agar memiliki akun.|Registrasi mandiri|
-|US-02|Orang tua|Sebagai orang tua, saya ingin mendaftar dengan nama,<br>email, password dan NIS anak agar akun saya langsung<br>terhubung dengan data anak.|Data anak langsung tersedia|
+|US-01|Siswa|Sebagai siswa, saya ingin mendaftar dengan nama,<br>alamat, nomor telepon, email, password, dan NIS agar memiliki akun.|Registrasi mandiri|
+|US-02|Orang tua|Sebagai orang tua, saya ingin mendaftar dengan nama,<br>nomor telepon, email, password dan NIS anak yang sudah terdaftar agar akun saya langsung<br>terhubung dengan data anak.|Data anak langsung tersedia|
 |US-03|Siswa dan<br>orang tua|Sebagai pengguna, saya ingin memverifikasi kode OTP<br>yang dikirim ke email agar akun saya aktif.|Keabsahan email terjamin|
 |US-04|Semua role|Sebagai pengguna, saya ingin login dengan email<br>password serta logout dengan aman.|Akses aman|
 |US-05|Admin|Sebagai admin, saya ingin melihat daftar pengguna<br>beserta status verifikasi email dan status aktifasi akun<br>agar dapat memantau pengguna.|Pemantauan pengguna|
@@ -387,7 +387,7 @@ Product Backlog merupakan daftar fitur yang akan dikembangkan pada sistem Schola
 |**ID**|**Fitur**|**Deskripsi**|**Prioritas**|**Iterasi**|
 |---|---|---|---|---|
 |**PB-01**|Registrasi Siswa dan Orang<br>Tua|Registrasi<br>publik<br>dengan<br>nama,<br>email,<br>password, NIS / NIS anak|High|Iterasi 1|
-|**PB-02**|Verifikasi OTP Email|OTP 6 digit via email (Gmail); akun aktif<br>setelah verifikasi|High|Iterasi 1|
+|**PB-02**|Verifikasi OTP Email|OTP 4 digit via email (Gmail); akun aktif<br>setelah verifikasi|High|Iterasi 1|
 |**PB-03**|Login dan Logout|Login email + password, pengalihan ke<br>dashboard sesuai role|High|Iterasi 1|
 |**PB-04**|Manajemen User (Admin)|Daftar user, CRUD, atur role, aktif/nonaktif<br>akun Siswa dan Orang Tua|High|Iterasi 1|
 |**PB-05**|Manajemen Siswa (TU)|CRUD data siswa dan administrasi siswa|High|Iterasi 1|
@@ -599,7 +599,7 @@ Halaman publik dapat diakses oleh semua orang tanpa harus login terlebih dahulu.
 
 - **Registrasi :** Hanya tersedia untuk role siswa dan orangtua, guru tidak memiliki akses ke form registrasi publik. 
 
-- **Verifikasi OTP :** Halaman untuk memasukan 6 digit kode yang dikirimkan ke email sebelum akun di aktifkan. 
+- **Verifikasi OTP :** Halaman untuk memasukan 4 digit kode yang dikirimkan ke email sebelum akun di aktifkan.
 
 - **Lupa password :** Digunakan untuk mereset password melalui tautan yang dikirimkan ke email yang terdaftar. 
 
@@ -707,7 +707,7 @@ Memungkinkan siswa dan orang tua dapat mendaftar akun secara mandiri dan mengakt
 
 - Role(siswa,dan orangtua) 
 
-- Nama lengkap 
+- Nama lengkap
 
 Halaman 17 
 
@@ -719,7 +719,11 @@ ScholaNexa – Product Requirement Document
 
 - Konfigurasi password 
 
-- NIS (khusus siswa) dan NIS anak (khusus orang tua) 
+- NIS (khusus siswa; boleh NIS baru) dan NIS anak (khusus orang tua; wajib sudah terdaftar)
+
+- Alamat (khusus siswa)
+
+- Nomor telepon
 
 ##### **Output** 
 
@@ -743,7 +747,9 @@ ScholaNexa – Product Requirement Document
 
 - Pengguna dapat meminta kirim ulang kode OTP ke email. 
 
-- NIS wajib terdaftar pada sistem. Dan untuk orangtua, NIS digunakan untuk menghubungkan akun dengan data anak secara otomatis 
+- Siswa boleh mendaftar dengan NIS baru; sistem membuat data `siswa` tanpa kelas dan admin mengatur kelas kemudian.
+- Untuk orang tua, NIS anak wajib sudah terdaftar di `siswa`; NIS digunakan untuk menghubungkan akun dengan data anak secara otomatis. Jika belum terdaftar, registrasi ditolak dengan pesan `NIS anak belum terdaftar.`
+- Alamat wajib diisi siswa; nomor telepon wajib diisi siswa dan orang tua.
 
 #### **7.2 Login, logout, dan lupa password** 
 
@@ -1382,7 +1388,9 @@ Acceptance Criteria digunakan sebagai acuan untuk menentukan apakah suatu fitur 
 |Password dan konfirmasi password sesuai|Akun berhasil dibuat|
 |Email sudah digunakan|Sistem menampilkan pesan kesalahan|
 |Password kurang dari 8 karakter|Sistem menampilkan pesan kesalahan|
-|NIS tidak terdaftar di sistem (khusus Ortu)|Registrasi ditolak atau relasi berstatus pending|
+|NIS tidak terdaftar di sistem (khusus Ortu)|Registrasi ditolak dengan pesan NIS anak belum terdaftar|
+|NIS siswa baru belum terdaftar|Data siswa dibuat tanpa kelas; admin mengatur kelas kemudian|
+|Alamat (siswa) atau nomor telepon kosong|Sistem menampilkan pesan kesalahan|
 |Pengguna memasukkan kode OTP yang dikirim ke email|Akun aktif dan diarahkan ke dashboard|
 
 
@@ -1392,7 +1400,8 @@ Acceptance Criteria digunakan sebagai acuan untuk menentukan apakah suatu fitur 
 |**Kriteria**|**Status Keberhasilan**|
 |---|---|
 |Email dan password sesuai|Pengguna berhasil login|
-|Email atau password salah|Sistem menampilkan pesan kesalahan|
+|Password salah|Sistem menampilkan pesan “Email atau password salah”|
+|Email belum terdaftar|Sistem menampilkan pesan “Maaf, akun Anda tidak terdaftar.”|
 |Akun belum verifikasi|Sistem menampilkan pesan kesalahan ditolak|
 |Pengguna logout|Berhasil keluar dari sistem|
 |Pengguna meminta reset password|Sistem mengirimkan tautan reset ke gmail|

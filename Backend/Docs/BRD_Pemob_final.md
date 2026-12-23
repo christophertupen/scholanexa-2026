@@ -222,7 +222,7 @@ Manfaat yang diharapkan dari sistem ini antara lain:
 
 - Guru tidak registrasi publik : akun guru dibuat oleh akademik dengan gmail dan nomor whatsapp guru. 
 
-- Sistem mengirim OTP 6 digit ke email (Gmail) pengguna, pada saat user melakukan pendaftaran akun, yang kemudian OTP disimpan dalam bentuk hash, berlaku 5 menit, dengan 1x batasan percobaan. 
+- Sistem mengirim OTP 4 digit ke email (Gmail) pengguna, pada saat user melakukan pendaftaran akun, yang kemudian OTP disimpan dalam bentuk hash, berlaku 5 menit, dengan 1x batasan percobaan.
 
 - Pengguna memverifikasi OTP yang kemudian akun langsung aktif dan diarahkan ke dashboard sesuai dengan rolenya. 
 

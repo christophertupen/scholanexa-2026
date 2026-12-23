@@ -15,7 +15,7 @@ return new class extends Migration
             $table->enum('status', ['pending', 'active'])->default('pending');
             $table->dateTime('verified_at')->nullable();
             $table->foreignId('verified_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->enum('linked_via', ['nis', 'manual'])->default('nis');
+            $table->enum('linked_via', ['nis', 'manual', 'google'])->default('nis');
             $table->unique(['siswa_id', 'orang_tua_id']);
             $table->timestamps();
         });

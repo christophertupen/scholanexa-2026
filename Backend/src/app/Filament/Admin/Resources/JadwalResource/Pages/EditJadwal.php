@@ -19,8 +19,21 @@ class EditJadwal extends EditRecord
         ];
     }
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        if (JadwalResource::isGuru()) {
+            $data['guru_id'] = $this->getRecord()->guru_id;
+        }
+
+        return $data;
+    }
+
     protected function beforeSave(): void
     {
+        if (JadwalResource::isGuru()) {
+            $this->data['guru_id'] = $this->getRecord()->guru_id;
+        }
+
         $error = app(JadwalService::class)->cekBentrok($this->data, $this->getRecord()->id);
 
         if ($error !== null) {

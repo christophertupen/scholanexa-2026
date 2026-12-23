@@ -5,10 +5,13 @@ import 'package:projek/auth/pages/otp_page.dart';
 import 'package:projek/auth/state/providers.dart';
 import 'package:projek/auth/widgets/scholanexa_logo.dart';
 import 'package:projek/shared/models/jadwal_item.dart';
+import 'package:projek/shared/models/tagihan_item.dart';
+import 'package:projek/siswa/data/tagihan_repository.dart';
 import 'package:projek/siswa/models/tugas_ringkasan.dart';
 import 'package:projek/siswa/state/belajar_providers.dart';
 import 'package:projek/siswa/state/jadwal_providers.dart';
 import 'package:projek/siswa/state/ringkasan_providers.dart';
+import 'package:projek/siswa/state/tagihan_providers.dart';
 import 'package:projek/app.dart';
 import 'package:projek/core/network/api_exception.dart';
 import 'package:projek/core/theme/app_theme.dart';
@@ -17,6 +20,12 @@ import 'helpers/fake_auth.dart';
 import 'helpers/fake_belajar.dart';
 import 'helpers/fake_jadwal.dart';
 import 'helpers/fake_ringkasan.dart';
+
+/// Tagihan kosong agar beranda tidak memicu permintaan jaringan saat tes.
+class _FakeTagihanSiswaRepository implements TagihanSiswaRepository {
+  @override
+  Future<List<TagihanItem>> tagihan() async => const [];
+}
 
 Future<void> _pumpApp(
   WidgetTester tester, {
@@ -45,6 +54,9 @@ Future<void> _pumpApp(
         ),
         belajarRepositoryProvider.overrideWithValue(
           belajarRepository ?? FakeBelajarRepository(),
+        ),
+        tagihanSiswaRepositoryProvider.overrideWithValue(
+          _FakeTagihanSiswaRepository(),
         ),
         pemilihBerkasProvider.overrideWithValue(
           pemilihBerkas ?? FakePemilihBerkas(),
@@ -142,6 +154,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('NIS 2026001'), findsOneWidget);
+
+    await _tap(tester, find.text('Bantuan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pertanyaan Umum'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('Ganti Email'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('ganti-email-email')), findsOneWidget);
+    await tester.tap(find.byTooltip('Kembali'));
+    await tester.pumpAndSettle();
 
     final akunScroll = find.descendant(
       of: find.byKey(const Key('siswa-akun-scroll')),
@@ -255,6 +279,32 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Email atau password salah.'), findsOneWidget);
+    expect(tokenStore.token, isNull);
+    expect(find.text('Masuk ke Akun'), findsOneWidget);
+  });
+
+  testWidgets('email belum terdaftar menampilkan pesan akun tidak terdaftar', (
+    tester,
+  ) async {
+    final repository = FakeAuthRepository()
+      ..loginError = const ApiException(
+        statusCode: 401,
+        message: 'Maaf, akun Anda tidak terdaftar.',
+      );
+    final tokenStore = FakeTokenStore();
+
+    await _pumpApp(
+      tester,
+      repository: repository,
+      tokenStore: tokenStore,
+    );
+
+    await _enterText(tester, 'login-email', 'belum.ada@scholanexa.test');
+    await _enterText(tester, 'login-password', 'password');
+    await _tap(tester, find.byKey(const Key('login-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Maaf, akun Anda tidak terdaftar.'), findsOneWidget);
     expect(tokenStore.token, isNull);
     expect(find.text('Masuk ke Akun'), findsOneWidget);
   });
@@ -734,7 +784,7 @@ void main() {
     expect(find.byKey(const Key('tugas-detail-title')), findsOneWidget);
   });
 
-  testWidgets('OTP 6 digit memverifikasi dan menyimpan token', (tester) async {
+  testWidgets('OTP 4 digit memverifikasi dan menyimpan token', (tester) async {
     final repository = FakeAuthRepository()
       ..verifySession = sessionFor(siswaUser());
     final tokenStore = FakeTokenStore();
@@ -753,7 +803,7 @@ void main() {
     );
     await tester.pump();
 
-    for (final digit in ['1', '2', '3', '4', '5', '6']) {
+    for (final digit in ['1', '2', '3', '4']) {
       await _tap(tester, find.byKey(Key('otp-key-$digit')));
     }
 
@@ -761,7 +811,7 @@ void main() {
     await tester.pump();
 
     expect(repository.verifyCalls, 1);
-    expect(repository.lastOtpCode, '123456');
+    expect(repository.lastOtpCode, '1234');
     expect(tokenStore.token, 'token-siswa');
 
     // Hentikan timer countdown dengan membuang halaman.

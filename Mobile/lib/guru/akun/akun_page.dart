@@ -11,6 +11,8 @@ import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/status_badge.dart';
 import '../state/guru_providers.dart';
+import 'bantuan_page.dart';
+import 'pengaturan_page.dart';
 
 /// Tab akun guru: identitas, mata pelajaran yang diampu, dan keluar.
 class AkunGuruPage extends ConsumerWidget {
@@ -48,7 +50,13 @@ class AkunGuruPage extends ConsumerWidget {
                 ),
               ),
               IconButton(
-                onPressed: () => _pesan(context, 'Pengaturan akun'),
+                key: const Key('guru-pengaturan'),
+                tooltip: 'Pengaturan akun',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const PengaturanGuruPage(),
+                  ),
+                ),
                 style: IconButton.styleFrom(
                   backgroundColor: AppColors.surface,
                   side: const BorderSide(color: AppColors.border),
@@ -126,7 +134,11 @@ class AkunGuruPage extends ConsumerWidget {
                   color: AppColors.amber,
                   colorSoft: AppColors.amberSoft,
                   label: 'Bantuan',
-                  onTap: () => _pesan(context, 'Bantuan'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const BantuanGuruPage(),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -150,16 +162,6 @@ class AkunGuruPage extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  void _pesan(BuildContext context, String fitur) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$fitur akan tersedia pada tahap berikutnya.'),
-        ),
-      );
   }
 }
 

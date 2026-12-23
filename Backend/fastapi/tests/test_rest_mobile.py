@@ -1,12 +1,13 @@
 """Test otorisasi REST mobile (siswa/orang tua) dan unggah berkas fisik."""
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
 
 from app.config import settings
+from app.midtrans import signature_key
 from app.models import (
     Absensi,
     Jadwal,
@@ -15,10 +16,11 @@ from app.models import (
     PengumpulanTugas,
     Siswa,
     Tagihan,
+    TransaksiPembayaran,
     Tugas,
 )
 from app.utils import now_local
-from tests.test_graphql import issue_session_token
+from tests.test_graphql import create_user, issue_session_token
 from tests.test_graphql_queries import add_kelas, build_scenario, gql_ctx
 
 
@@ -268,7 +270,8 @@ def test_siswa_hanya_melihat_data_kelas_dan_dirinya() -> None:
             assert res_bank.status_code == 403
 
             res_tagihan = await client.get("/api/tagihan", headers=headers)
-            assert res_tagihan.status_code == 403
+            assert res_tagihan.status_code == 200, res_tagihan.text
+            assert _data(res_tagihan.json()) == []
 
             res_tugas_baru = await client.post(
                 "/api/tugas",
@@ -476,6 +479,41 @@ def test_orang_tua_hanya_tagihan_anak_tertaut_dan_pembayaran_pending() -> None:
                 },
             )
             assert res_bayar_lain.status_code == 403
+
+    asyncio.run(scenario())
+
+
+def test_siswa_hanya_melihat_tagihannya_sendiri() -> None:
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            tagihan_a = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_a
+            )
+            tagihan_b = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_b
+            )
+            token = await issue_session_token(session_factory, data.siswa_a_user)
+            headers = _auth(token)
+
+            res = await client.get("/api/tagihan", headers=headers)
+            assert res.status_code == 200, res.text
+            assert [row["id"] for row in _data(res.json())] == [tagihan_a]
+
+            res_show = await client.get(
+                f"/api/tagihan/{tagihan_a}", headers=headers
+            )
+            assert res_show.status_code == 200, res_show.text
+
+            res_lain = await client.get(
+                f"/api/tagihan/{tagihan_b}", headers=headers
+            )
+            assert res_lain.status_code == 403
+
+            res_filter = await client.get(
+                f"/api/tagihan?siswa_id={data.siswa_b}", headers=headers
+            )
+            assert res_filter.status_code == 403
 
     asyncio.run(scenario())
 
@@ -1053,5 +1091,437 @@ def test_bank_soal_guru_pemilik_dan_siswa_kelas_12(
                 f"/api/bank-soal/{bank_soal_id}", headers=headers_a
             )
             assert res.status_code == 200, res.text
+
+    asyncio.run(scenario())
+
+
+def test_orang_tua_checkout_midtrans_hanya_untuk_anak_tertaut(monkeypatch) -> None:
+    panggilan: dict = {}
+
+    async def fake_snap(**kwargs):
+        panggilan.update(kwargs)
+        return {
+            "token": "snap-token-123",
+            "redirect_url": (
+                "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-123"
+            ),
+        }
+
+    monkeypatch.setattr("app.api.buat_transaksi_snap", fake_snap)
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            tagihan_a = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_a, nominal=250000
+            )
+            tagihan_b = await _add_tagihan(
+                session_factory,
+                siswa_id=data.siswa_a,
+                jenis="buku",
+                nominal=300000,
+            )
+            tagihan_anak_lain = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_b, nominal=100000
+            )
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+
+            res = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_a, tagihan_b]},
+            )
+            assert res.status_code == 201, res.text
+            body = res.json()
+            assert body["gross_amount"] == 550000
+            assert body["tagihan_ids"] == [tagihan_a, tagihan_b]
+            assert body["transaction_status"] == "pending"
+            assert body["snap_redirect_url"].endswith("snap-token-123")
+            assert body["orang_tua_id"] == data.ortu_a
+            assert panggilan["order_id"] == body["order_id"]
+            assert panggilan["gross_amount"] == 550000
+            assert len(panggilan["item_details"]) == 2
+
+            # Anak orang tua lain tidak boleh ikut dibayar.
+            res_lain = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_anak_lain]},
+            )
+            assert res_lain.status_code == 403, res_lain.text
+
+            # Tagihan yang sudah lunas tidak bisa dibayar lagi.
+            async with session_factory() as session:
+                lunas = await session.get(Tagihan, tagihan_b)
+                assert lunas is not None
+                lunas.status = "lunas"
+                lunas.paid_at = now_local()
+                await session.commit()
+
+            res_lunas = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_a, tagihan_b]},
+            )
+            assert res_lunas.status_code == 422, res_lunas.text
+
+            # Siswa/guru tidak boleh memakai endpoint checkout orang tua.
+            token_siswa = await issue_session_token(
+                session_factory, data.siswa_a_user
+            )
+            res_siswa = await client.post(
+                "/api/pembayaran/checkout",
+                headers=_auth(token_siswa),
+                json={"tagihan_ids": [tagihan_a]},
+            )
+            assert res_siswa.status_code == 403, res_siswa.text
+
+    asyncio.run(scenario())
+
+
+def test_webhook_midtrans_melunasi_semua_tagihan_dalam_checkout(monkeypatch) -> None:
+    async def fake_snap(**kwargs):
+        return {
+            "token": "snap-token-456",
+            "redirect_url": (
+                "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-456"
+            ),
+        }
+
+    monkeypatch.setattr("app.api.buat_transaksi_snap", fake_snap)
+    monkeypatch.setattr(settings, "midtrans_server_key", "server-key-test")
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            tagihan_a = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_a, nominal=250000
+            )
+            tagihan_b = await _add_tagihan(
+                session_factory,
+                siswa_id=data.siswa_a,
+                jenis="buku",
+                nominal=300000,
+            )
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+
+            res = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_a, tagihan_b]},
+            )
+            assert res.status_code == 201, res.text
+            order_id = res.json()["order_id"]
+
+            gross_amount = "550000.00"
+            payload = {
+                "order_id": order_id,
+                "status_code": "200",
+                "gross_amount": gross_amount,
+                "signature_key": signature_key(
+                    order_id, "200", gross_amount
+                ),
+                "transaction_id": "midtrans-tx-1",
+                "payment_type": "qris",
+                "transaction_status": "settlement",
+                "fraud_status": "accept",
+            }
+
+            res_webhook = await client.post(
+                "/api/pembayaran/webhook", json=payload
+            )
+            assert res_webhook.status_code == 200, res_webhook.text
+
+            async with session_factory() as session:
+                transaksi = await session.scalar(
+                    select(TransaksiPembayaran).where(
+                        TransaksiPembayaran.order_id == order_id
+                    )
+                )
+                assert transaksi is not None
+                assert transaksi.transaction_status == "settlement"
+                assert transaksi.payment_type == "qris"
+                assert transaksi.paid_at is not None
+
+                for tagihan_id in (tagihan_a, tagihan_b):
+                    tagihan = await session.get(Tagihan, tagihan_id)
+                    assert tagihan is not None
+                    assert tagihan.status == "lunas"
+                    assert tagihan.paid_at is not None
+
+            # Signature salah ditolak dan tidak mengubah data.
+            payload_salah = {**payload, "signature_key": "tidak-valid"}
+            res_salah = await client.post(
+                "/api/pembayaran/webhook", json=payload_salah
+            )
+            assert res_salah.status_code == 403, res_salah.text
+
+    asyncio.run(scenario())
+
+
+def test_pembayaran_config_hanya_orang_tua_dan_tanpa_server_key(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "midtrans_server_key", "server-key-rahasia")
+    monkeypatch.setattr(settings, "midtrans_client_key", "client-key-publik")
+    monkeypatch.setattr(settings, "midtrans_is_production", False)
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+
+            res = await client.get(
+                "/api/pembayaran/config", headers=_auth(token)
+            )
+            assert res.status_code == 200, res.text
+            body = res.json()
+            assert body["enabled"] is True
+            assert body["client_key"] == "client-key-publik"
+            assert body["is_production"] is False
+            assert body["finish_redirect_url"].endswith("/pembayaran/selesai")
+            assert "server_key" not in body
+            assert "server-key-rahasia" not in res.text
+
+            token_siswa = await issue_session_token(
+                session_factory, data.siswa_a_user
+            )
+            res_siswa = await client.get(
+                "/api/pembayaran/config", headers=_auth(token_siswa)
+            )
+            assert res_siswa.status_code == 403, res_siswa.text
+
+            # Tanpa server key, pembayaran online nonaktif dan client key kosong.
+            monkeypatch.setattr(settings, "midtrans_server_key", "")
+            res_off = await client.get(
+                "/api/pembayaran/config", headers=_auth(token)
+            )
+            assert res_off.status_code == 200, res_off.text
+            assert res_off.json()["enabled"] is False
+            assert res_off.json()["client_key"] == ""
+
+    asyncio.run(scenario())
+
+
+def test_checkout_memakai_ulang_transaksi_pending(monkeypatch) -> None:
+    panggilan = {"snap": 0}
+
+    async def fake_snap(**kwargs):
+        panggilan["snap"] += 1
+        return {
+            "token": "snap-token-reuse",
+            "redirect_url": (
+                "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-reuse"
+            ),
+        }
+
+    monkeypatch.setattr("app.api.buat_transaksi_snap", fake_snap)
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            tagihan_a = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_a, nominal=250000
+            )
+            tagihan_b = await _add_tagihan(
+                session_factory,
+                siswa_id=data.siswa_a,
+                jenis="buku",
+                nominal=300000,
+            )
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+            payload = {"tagihan_ids": [tagihan_a, tagihan_b]}
+
+            res_pertama = await client.post(
+                "/api/pembayaran/checkout", headers=headers, json=payload
+            )
+            assert res_pertama.status_code == 201, res_pertama.text
+
+            res_kedua = await client.post(
+                "/api/pembayaran/checkout", headers=headers, json=payload
+            )
+            assert res_kedua.status_code == 200, res_kedua.text
+            assert res_kedua.json()["id"] == res_pertama.json()["id"]
+            assert res_kedua.json()["order_id"] == res_pertama.json()["order_id"]
+            assert panggilan["snap"] == 1
+
+            # Pilihan tagihan berbeda tetap membuat transaksi baru.
+            res_beda = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_a]},
+            )
+            assert res_beda.status_code == 201, res_beda.text
+            assert res_beda.json()["id"] != res_pertama.json()["id"]
+            assert panggilan["snap"] == 2
+
+    asyncio.run(scenario())
+
+
+def test_webhook_midtrans_menolak_nominal_tidak_sesuai(monkeypatch) -> None:
+    async def fake_snap(**kwargs):
+        return {
+            "token": "snap-token-nominal",
+            "redirect_url": (
+                "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-nominal"
+            ),
+        }
+
+    monkeypatch.setattr("app.api.buat_transaksi_snap", fake_snap)
+    monkeypatch.setattr(settings, "midtrans_server_key", "server-key-test")
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            tagihan_a = await _add_tagihan(
+                session_factory, siswa_id=data.siswa_a, nominal=250000
+            )
+            token = await issue_session_token(session_factory, data.ortu_a_user)
+            headers = _auth(token)
+
+            res = await client.post(
+                "/api/pembayaran/checkout",
+                headers=headers,
+                json={"tagihan_ids": [tagihan_a]},
+            )
+            assert res.status_code == 201, res.text
+            order_id = res.json()["order_id"]
+
+            nominal_salah = "1000.00"
+            payload = {
+                "order_id": order_id,
+                "status_code": "200",
+                "gross_amount": nominal_salah,
+                "signature_key": signature_key(
+                    order_id, "200", nominal_salah
+                ),
+                "transaction_status": "settlement",
+                "fraud_status": "accept",
+            }
+
+            res_webhook = await client.post(
+                "/api/pembayaran/webhook", json=payload
+            )
+            assert res_webhook.status_code == 403, res_webhook.text
+
+            async with session_factory() as session:
+                tagihan = await session.get(Tagihan, tagihan_a)
+                assert tagihan is not None
+                assert tagihan.status == "belum"
+
+    asyncio.run(scenario())
+
+
+def test_rest_tugas_dan_pengumpulan_menormalkan_datetime_utc_aware() -> None:
+    """Deadline ISO UTC dari mobile tidak boleh gagal disimpan ke timestamp naive."""
+
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            headers_guru = _auth(
+                await issue_session_token(session_factory, data.guru_a_user)
+            )
+            deadline = datetime.now(timezone.utc) + timedelta(days=2)
+
+            res_tugas = await client.post(
+                "/api/tugas",
+                headers=headers_guru,
+                json={
+                    "guru_id": data.guru_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "kelas_id": data.kelas_a,
+                    "judul": "Tugas UTC",
+                    "deskripsi": "Deadline dari mobile",
+                    "deadline": deadline.isoformat(),
+                },
+            )
+            assert res_tugas.status_code == 201, res_tugas.text
+            tugas_id = res_tugas.json()["id"]
+
+            async with session_factory() as session:
+                row = await session.get(Tugas, tugas_id)
+                assert row is not None
+                assert row.deadline.tzinfo is None
+
+            deadline_baru = deadline + timedelta(days=1)
+            res_patch = await client.patch(
+                f"/api/tugas/{tugas_id}",
+                headers=headers_guru,
+                json={
+                    "guru_id": data.guru_a,
+                    "mata_pelajaran_id": data.mapel_1,
+                    "kelas_id": data.kelas_a,
+                    "judul": "Tugas UTC Diubah",
+                    "deadline": deadline_baru.isoformat(),
+                },
+            )
+            assert res_patch.status_code == 200, res_patch.text
+            assert res_patch.json()["judul"] == "Tugas UTC Diubah"
+
+            waktu_kumpul = datetime.now(timezone.utc) - timedelta(minutes=5)
+            res_kumpul = await client.post(
+                "/api/pengumpulan-tugas",
+                headers=headers_guru,
+                json={
+                    "tugas_id": tugas_id,
+                    "siswa_id": data.siswa_a,
+                    "file_jawaban": "",
+                    "waktu_kumpul": waktu_kumpul.isoformat(),
+                    "status": "dikumpulkan",
+                },
+            )
+            assert res_kumpul.status_code == 200, res_kumpul.text
+
+            async with session_factory() as session:
+                row = await session.scalar(
+                    select(PengumpulanTugas).where(
+                        PengumpulanTugas.tugas_id == tugas_id,
+                        PengumpulanTugas.siswa_id == data.siswa_a,
+                    )
+                )
+                assert row is not None
+                assert row.waktu_kumpul.tzinfo is None
+                pengumpulan_id = row.id
+
+            res_update = await client.patch(
+                f"/api/pengumpulan-tugas/{pengumpulan_id}",
+                headers=headers_guru,
+                json={
+                    "tugas_id": tugas_id,
+                    "siswa_id": data.siswa_a,
+                    "file_jawaban": "",
+                    "waktu_kumpul": waktu_kumpul.isoformat(),
+                    "status": "dinilai",
+                    "nilai": 88,
+                    "dinilai_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+            assert res_update.status_code == 200, res_update.text
+
+    asyncio.run(scenario())
+
+
+def test_rest_tagihan_menolak_format_periode_tidak_valid() -> None:
+    async def scenario() -> None:
+        async with gql_ctx() as (client, session_factory, _):
+            data = await build_scenario(session_factory)
+            admin_user = await create_user(
+                session_factory, name="Admin", email="admin@test", role="admin"
+            )
+            headers = _auth(
+                await issue_session_token(session_factory, admin_user)
+            )
+
+            res = await client.post(
+                "/api/tagihan",
+                headers=headers,
+                json={
+                    "siswa_id": data.siswa_a,
+                    "jenis": "buku",
+                    "periode": "2024/2026",
+                },
+            )
+            assert res.status_code == 422, res.text
 
     asyncio.run(scenario())

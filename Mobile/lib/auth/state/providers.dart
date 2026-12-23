@@ -30,7 +30,16 @@ final pengambilBerkasProvider = Provider<PengambilBerkas>((ref) {
 });
 
 final googleAuthClientProvider = Provider<GoogleAuthClient>((ref) {
-  return PluginGoogleAuthClient();
+  final apiClient = ref.watch(apiClientProvider);
+
+  return PluginGoogleAuthClient(
+    serverClientIdLoader: () async {
+      final data = await apiClient.getJson('/api/auth/google/config');
+      final clientId = data['server_client_id'];
+
+      return clientId is String ? clientId : null;
+    },
+  );
 });
 
 final authControllerProvider =

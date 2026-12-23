@@ -8,6 +8,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../state/providers.dart';
 import '../widgets/auth_error_banner.dart';
 import '../widgets/auth_scaffold.dart';
@@ -38,7 +39,6 @@ class _OtpPageState extends ConsumerState<OtpPage> {
   bool _loading = false;
   bool _resending = false;
   bool _codeError = false;
-  String? _error;
 
   @override
   void initState() {
@@ -74,6 +74,14 @@ class _OtpPageState extends ConsumerState<OtpPage> {
     _startTimer();
   }
 
+  void _tampilkanError(String message, {String title = 'Verifikasi Gagal'}) {
+    if (!mounted) {
+      return;
+    }
+
+    showAppErrorDialog(context, title: title, message: message);
+  }
+
   void _appendDigit(String digit) {
     if (_code.length >= OtpInput.length || _loading) {
       return;
@@ -82,7 +90,6 @@ class _OtpPageState extends ConsumerState<OtpPage> {
     setState(() {
       _code += digit;
       _codeError = false;
-      _error = null;
     });
   }
 
@@ -94,7 +101,6 @@ class _OtpPageState extends ConsumerState<OtpPage> {
     setState(() {
       _code = _code.substring(0, _code.length - 1);
       _codeError = false;
-      _error = null;
     });
   }
 
@@ -102,21 +108,18 @@ class _OtpPageState extends ConsumerState<OtpPage> {
     final email = widget.email;
 
     if (email == null || email.isEmpty) {
-      setState(() => _error = 'Email tidak ditemukan. Ulangi pendaftaran.');
+      _tampilkanError('Email tidak ditemukan. Ulangi pendaftaran.');
       return;
     }
 
     if (_code.length != OtpInput.length) {
-      setState(() {
-        _error = 'Masukkan 6 digit kode OTP.';
-        _codeError = true;
-      });
+      setState(() => _codeError = true);
+      _tampilkanError('Masukkan 4 digit kode OTP.');
       return;
     }
 
     setState(() {
       _loading = true;
-      _error = null;
       _codeError = false;
     });
 
@@ -131,17 +134,15 @@ class _OtpPageState extends ConsumerState<OtpPage> {
       }
 
       setState(() {
-        _error = error.message;
         _codeError = error.fieldErrors.containsKey('code');
       });
+      _tampilkanError(error.message);
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Verifikasi gagal. Periksa koneksi lalu coba lagi.';
-      });
+      _tampilkanError('Verifikasi gagal. Periksa koneksi lalu coba lagi.');
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -156,10 +157,7 @@ class _OtpPageState extends ConsumerState<OtpPage> {
       return;
     }
 
-    setState(() {
-      _resending = true;
-      _error = null;
-    });
+    setState(() => _resending = true);
 
     try {
       final message = await ref
@@ -179,13 +177,16 @@ class _OtpPageState extends ConsumerState<OtpPage> {
         return;
       }
 
-      setState(() => _error = error.message);
+      _tampilkanError(error.message, title: 'Gagal Mengirim Ulang Kode');
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() => _error = 'Gagal mengirim ulang kode. Coba lagi.');
+      _tampilkanError(
+        'Gagal mengirim ulang kode. Coba lagi.',
+        title: 'Gagal Mengirim Ulang Kode',
+      );
     } finally {
       if (mounted) {
         setState(() => _resending = false);
@@ -220,7 +221,7 @@ class _OtpPageState extends ConsumerState<OtpPage> {
 
     return AuthScaffold(
       title: 'Masukkan Kode Verifikasi',
-      subtitle: 'Kode verifikasi 6 digit telah dikirimkan ke email $email. '
+      subtitle: 'Kode verifikasi 4 digit telah dikirimkan ke email $email. '
           'Kode berlaku 5 menit.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -229,13 +230,6 @@ class _OtpPageState extends ConsumerState<OtpPage> {
             const _WarningBanner(
               message:
                   'Email verifikasi gagal dikirim. Gunakan tombol kirim ulang di bawah.',
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-          if (_error != null) ...[
-            AuthErrorBanner(
-              message: _error!,
-              onDismiss: () => setState(() => _error = null),
             ),
             const SizedBox(height: AppSpacing.lg),
           ],

@@ -70,6 +70,8 @@ class OtpKeypad extends StatelessWidget {
         value,
         style: const TextStyle(
           fontSize: 21,
+          height: 1.0,
+          leadingDistribution: TextLeadingDistribution.even,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
         ),

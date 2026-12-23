@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme/app_colors.dart';
 import 'akun/akun_page.dart';
 import 'anak/anak_page.dart';
 import 'beranda/beranda_page.dart';
+import 'state/orangtua_providers.dart';
 import 'tagihan/tagihan_page.dart';
 import 'widgets/ortu_bottom_nav.dart';
 
 /// Shell utama Orang Tua dengan empat tab.
-class OrangTuaHomePage extends StatefulWidget {
+class OrangTuaHomePage extends ConsumerStatefulWidget {
   const OrangTuaHomePage({super.key});
 
   @override
-  State<OrangTuaHomePage> createState() => _OrangTuaHomePageState();
+  ConsumerState<OrangTuaHomePage> createState() => _OrangTuaHomePageState();
 }
 
-class _OrangTuaHomePageState extends State<OrangTuaHomePage> {
+class _OrangTuaHomePageState extends ConsumerState<OrangTuaHomePage>
+    with WidgetsBindingObserver {
   int _currentIndex = 0;
   final Set<int> _tabTerbangun = {0};
 
@@ -26,9 +29,36 @@ class _OrangTuaHomePageState extends State<OrangTuaHomePage> {
     const AkunOrtuPage(),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(tagihanOrtuProvider);
+    }
+  }
+
   void _pilihTab(int index) {
     if (index == _currentIndex) {
+      if (index == 0 || index == 2) {
+        ref.invalidate(tagihanOrtuProvider);
+      }
+
       return;
+    }
+
+    if (index == 0 || index == 2) {
+      ref.invalidate(tagihanOrtuProvider);
     }
 
     setState(() {

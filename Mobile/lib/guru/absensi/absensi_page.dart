@@ -7,6 +7,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../models/guru_models.dart';
 import '../state/guru_providers.dart';
 import 'rekap_absensi_page.dart';
@@ -162,7 +163,7 @@ class _AbsensiGuruPageState extends ConsumerState<AbsensiGuruPage> {
       );
 
       if (mounted) {
-        _pesan('Absensi berhasil disimpan.');
+        _pesan('Absensi berhasil disimpan.', sukses: true);
       }
     } on ApiException catch (error) {
       if (mounted) {
@@ -179,7 +180,12 @@ class _AbsensiGuruPageState extends ConsumerState<AbsensiGuruPage> {
     }
   }
 
-  void _pesan(String teks) {
+  void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Absensi Gagal Disimpan', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(teks)));

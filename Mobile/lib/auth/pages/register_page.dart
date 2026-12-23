@@ -7,10 +7,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../shared/models/user_profile.dart';
 import '../state/providers.dart';
-import '../widgets/auth_error_banner.dart';
 import '../widgets/auth_scaffold.dart';
 
 class RegisterPage extends ConsumerStatefulWidget {
@@ -24,19 +24,22 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _nisController = TextEditingController();
+  final _alamatController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmationController = TextEditingController();
 
   UserRole _role = UserRole.siswa;
   bool _loading = false;
-  String? _error;
   Map<String, String> _fieldErrors = {};
 
   @override
   void dispose() {
     _nameController.dispose();
     _nisController.dispose();
+    _alamatController.dispose();
+    _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmationController.dispose();
@@ -45,14 +48,25 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
   bool get _isSiswa => _role == UserRole.siswa;
 
+  void _tampilkanError(String message) {
+    if (!mounted) {
+      return;
+    }
+
+    showAppErrorDialog(
+      context,
+      title: 'Pendaftaran Gagal',
+      message: message,
+    );
+  }
+
   void _clearError(String field) {
-    if (!_fieldErrors.containsKey(field) && _error == null) {
+    if (!_fieldErrors.containsKey(field)) {
       return;
     }
 
     setState(() {
       _fieldErrors = Map.of(_fieldErrors)..remove(field);
-      _error = null;
     });
   }
 
@@ -64,20 +78,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     setState(() {
       _role = role;
       _fieldErrors = {};
-      _error = null;
     });
-  }
-
-  void _showGuruInfo() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Akun guru dibuat oleh admin sekolah. Hubungi admin untuk akses.',
-          ),
-        ),
-      );
   }
 
   Future<void> _submit() async {
@@ -91,7 +92,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _fieldErrors = {};
     });
 
@@ -100,6 +100,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             role: _role,
             name: _nameController.text.trim(),
             nis: _nisController.text.trim(),
+            nomorTelepon: _phoneController.text.trim(),
+            alamat: _isSiswa ? _alamatController.text.trim() : null,
             email: _emailController.text.trim(),
             password: _passwordController.text,
             passwordConfirmation: _confirmationController.text,
@@ -125,19 +127,17 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message);
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Terdaftar gagal. Periksa koneksi lalu coba lagi.';
-      });
+      _tampilkanError('Pendaftaran gagal. Periksa koneksi lalu coba lagi.');
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -158,16 +158,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             _RoleSelector(
               value: _role,
               onChanged: _selectRole,
-              onGuruTap: _showGuruInfo,
             ),
             const SizedBox(height: AppSpacing.xl),
-            if (_error != null) ...[
-              AuthErrorBanner(
-                message: _error!,
-                onDismiss: () => setState(() => _error = null),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-            ],
             AppTextField(
               key: const Key('register-name'),
               label: 'Nama Lengkap',
@@ -184,12 +176,53 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             AppTextField(
               key: const Key('register-nis'),
               label: _isSiswa ? 'NIS' : 'Nomor Induk Siswa (NIS) Anak',
-              hint: _isSiswa ? 'Contoh: 2026001' : 'Masukkan NIS anak Anda',
+              hint: _isSiswa ? 'Masukkan NIS Anda' : 'Masukkan NIS anak Anda',
               textInputAction: TextInputAction.next,
               controller: _nisController,
               validator: Validators.nis,
               serverError: _fieldErrors['nis'],
               onChanged: (_) => _clearError('nis'),
+            ),
+            if (_isSiswa) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Kelas akan diisi oleh admin sekolah setelah pendaftaran.',
+                key: const Key('register-kelas-info'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      fontSize: 12,
+                      color: AppColors.textTertiary,
+                    ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.lg),
+            if (_isSiswa) ...[
+              AppTextField(
+                key: const Key('register-address'),
+                label: 'Alamat',
+                hint: 'Alamat tempat tinggal',
+                keyboardType: TextInputType.streetAddress,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                maxLines: 2,
+                controller: _alamatController,
+                validator: Validators.address,
+                serverError: _fieldErrors['alamat'],
+                autofillHints: const [AutofillHints.fullStreetAddress],
+                onChanged: (_) => _clearError('alamat'),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
+            AppTextField(
+              key: const Key('register-phone'),
+              label: 'Nomor Telepon',
+              hint: 'Contoh: 081234567890',
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              controller: _phoneController,
+              validator: Validators.phone,
+              serverError: _fieldErrors['nomor_telepon'],
+              autofillHints: const [AutofillHints.telephoneNumber],
+              onChanged: (_) => _clearError('nomor_telepon'),
             ),
             const SizedBox(height: AppSpacing.lg),
             AppTextField(
@@ -255,12 +288,10 @@ class _RoleSelector extends StatelessWidget {
   const _RoleSelector({
     required this.value,
     required this.onChanged,
-    required this.onGuruTap,
   });
 
   final UserRole value;
   final ValueChanged<UserRole> onChanged;
-  final VoidCallback onGuruTap;
 
   @override
   Widget build(BuildContext context) {
@@ -289,16 +320,6 @@ class _RoleSelector extends StatelessWidget {
               onTap: () => onChanged(UserRole.orangTua),
             ),
           ),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: _RoleOption(
-              label: 'Guru',
-              icon: Icons.work_outline_rounded,
-              selected: false,
-              muted: true,
-              onTap: onGuruTap,
-            ),
-          ),
         ],
       ),
     );
@@ -311,22 +332,16 @@ class _RoleOption extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.onTap,
-    this.muted = false,
   });
 
   final String label;
   final IconData icon;
   final bool selected;
-  final bool muted;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = selected
-        ? AppColors.white
-        : muted
-            ? AppColors.textTertiary
-            : AppColors.textSecondary;
+    final color = selected ? AppColors.white : AppColors.textSecondary;
 
     return Material(
       color: selected ? AppColors.navy : AppColors.transparent,
@@ -362,6 +377,8 @@ class _RoleOption extends StatelessWidget {
                   softWrap: false,
                   style: TextStyle(
                     fontSize: 12.5,
+                    height: 1.1,
+                    leadingDistribution: TextLeadingDistribution.even,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     color: color,
                   ),

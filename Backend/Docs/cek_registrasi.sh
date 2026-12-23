@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Uji alur registrasi + OTP ScholaNexa secara otomatis (FastAPI + Mailpit + PostgreSQL).
 # Jalankan dari folder proyek (yang berisi docker-compose.yml):   bash Docs/cek_registrasi.sh
-# Opsi: BASE=https://localhost/api  MAILPIT=http://localhost:8025  NIS1=2026999001  NIS2=2026999002  SKIP_DB=1
-# Aman diulang: akun uji (email uji.*@gmail.com) dibersihkan di awal dan akhir.
+# Opsi: BASE=https://localhost/api  MAILPIT=http://localhost:8025  SKIP_DB=1
+# NIS siswa uji dibuat acak per run; bisa di-override lewat NIS1/NIS2
+# (jangan override dengan NIS siswa nyata karena baris siswa uji dihapus saat bersih-bersih).
+# Aman diulang: akun uji (email uji.*@gmail.com) + siswa uji dibersihkan di awal dan akhir.
 
 BASE="${BASE:-https://localhost/api}"; MAILPIT="${MAILPIT:-http://localhost:8025}"
-NIS1="${NIS1:-2026999001}"; NIS2="${NIS2:-2026999002}"
 DB_USER="${DB_USER:-scholanexa}"; DB_NAME="${DB_NAME:-scholanexa}"
-RUN="$(date +%s)"; E1="uji.a$RUN@gmail.com"; E2="uji.b$RUN@gmail.com"; E3="uji.c$RUN@gmail.com"; E4="uji.d$RUN@gmail.com"
+RUN="$(date +%s)"; NIS1="${NIS1:-99${RUN: -8}}"; NIS2="${NIS2:-98${RUN: -8}}"
+E1="uji.a$RUN@gmail.com"; E2="uji.b$RUN@gmail.com"; E3="uji.c$RUN@gmail.com"; E4="uji.d$RUN@gmail.com"
 TMP="$(mktemp)"; PASS=0; FAIL=0; INFO=0
 ok(){ echo "  [PASS] $1"; PASS=$((PASS+1)); }; bad(){ echo "  [FAIL] $1"; FAIL=$((FAIL+1)); }
 info(){ echo "  [INFO] $1"; INFO=$((INFO+1)); }; title(){ echo; echo "== $1"; }
@@ -29,8 +31,8 @@ try:
 except Exception:
     print("")' "$1"; }
 reg() { # role email nis password confirm [name]
-  post_retry POST /auth/register "" "{\"role\":\"$1\",\"name\":\"${6:-Uji Otomatis}\",\"email\":\"$2\",\"password\":\"$4\",\"password_confirmation\":\"$5\",\"nis\":\"$3\"}"; }
-otp_for() { # alamat -> kode 6 digit terbaru dari Mailpit
+  post_retry POST /auth/register "" "{\"role\":\"$1\",\"name\":\"${6:-Uji Otomatis}\",\"email\":\"$2\",\"password\":\"$4\",\"password_confirmation\":\"$5\",\"nis\":\"$3\",\"alamat\":\"Jl. Uji No. 1\",\"nomor_telepon\":\"081234567890\"}"; }
+otp_for() { # alamat -> kode 4 digit terbaru dari Mailpit
   local addr="$1" i id code
   for i in $(seq 1 20); do
     id=$(curl -sG -m 5 "$MAILPIT/api/v1/search" --data-urlencode "query=to:$addr" 2>/dev/null | python3 -c 'import sys,json
@@ -41,12 +43,12 @@ except Exception: print("")')
       code=$(curl -s -m 5 "$MAILPIT/api/v1/message/$id" | python3 -c 'import sys,json,re
 try:
     d=json.load(sys.stdin); t=d.get("Text") or d.get("HTML") or ""
-    m=re.search(r"(?<!\d)(\d{6})(?!\d)", t); print(m.group(1) if m else "")
+    m=re.search(r"(?<!\d)(\d{4})(?!\d)", t); print(m.group(1) if m else "")
 except Exception: print("")')
       [ -n "$code" ] && { echo "$code"; return; }
     fi; sleep 1
   done; }
-wrong_code() { [ "$1" = "111111" ] && echo 222222 || echo 111111; }
+wrong_code() { [ "$1" = "1111" ] && echo 2222 || echo 1111; }
 DBX() { [ "$SKIP_DB" = 1 ] && return 1; docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -tA -c "$1" 2>/dev/null; }
 HAVE_DB=0; [ "$SKIP_DB" != 1 ] && [ "$(DBX 'select 1' | tr -d '[:space:]')" = "1" ] && HAVE_DB=1
 cleanup() {
@@ -58,6 +60,8 @@ cleanup() {
   DBX "delete from api_sessions where user_id in (select id from users where email like 'uji.%@gmail.com')" >/dev/null
   DBX "update siswa set user_id=null where user_id in (select id from users where email like 'uji.%@gmail.com')" >/dev/null
   DBX "delete from users where email like 'uji.%@gmail.com'" >/dev/null
+  DBX "delete from siswa_orang_tua where siswa_id in (select id from siswa where nis in ('$NIS1','$NIS2'))" >/dev/null
+  DBX "delete from siswa where nis in ('$NIS1','$NIS2')" >/dev/null
 }
 mp_clean() { curl -s -m 5 "$MAILPIT/api/v1/messages?limit=500" 2>/dev/null | python3 -c 'import sys,json,subprocess
 try:
@@ -75,10 +79,7 @@ req GET /docs; [ "$CODE" = 200 ] && ok "API terjangkau (/api/docs 200)" || { bad
 curl -s -m 5 "$MAILPIT/api/v1/messages?limit=1" >/dev/null 2>&1 && ok "Mailpit terjangkau" || { bad "Mailpit tidak terjangkau di $MAILPIT"; exit 1; }
 if [ "$HAVE_DB" = 1 ]; then
   cleanup; mp_clean
-  [ "$(DBX "select count(*) from siswa where nis in ('$NIS1','$NIS2')" | tr -d '[:space:]')" = 2 ] && ok "Siswa uji $NIS1 dan $NIS2 ada" || { bad "Siswa uji tidak ada di tabel siswa (tambahkan lewat seeder)"; exit 1; }
-  for n in "$NIS1" "$NIS2"; do
-    [ "$(DBX "select user_id is null from siswa where nis='$n'" | tr -d '[:space:]')" = "t" ] || { bad "NIS $n sudah dimiliki akun lain (bukan akun uji); kosongkan siswa.user_id-nya dulu"; exit 1; }
-  done; ok "Kedua NIS belum memiliki akun"
+  ok "Database terjangkau; NIS uji baru: $NIS1 dan $NIS2"
 else info "Database tidak terjangkau/SKIP_DB: pengecekan isi database dilewati (hash OTP, status akun)"; fi
 
 title "1. Registrasi siswa & OTP masuk"
@@ -91,6 +92,7 @@ if [ "$HAVE_DB" = 1 ]; then
   elif [ "$H" = "$C1" ] || echo "$H" | grep -Eq '^[0-9]{6}$'; then bad "code_hash berisi kode MENTAH (harus berupa hash)"; else ok "OTP tersimpan sebagai hash (${#H} karakter), bukan kode mentah"; fi
   T="$(DBX "select round(extract(epoch from (expires_at - coalesce(last_sent_at, created_at)))) from email_otps where user_id=(select id from users where email='$E1') order by id desc limit 1" | tr -d '[:space:]')"
   case "$T" in 29[5-9]|30[0-5]) ok "Masa berlaku OTP 5 menit ($T detik)";; "") info "Masa berlaku OTP tidak bisa dihitung";; *) bad "Masa berlaku OTP bukan 5 menit (terhitung $T detik)";; esac
+  [ "$(DBX "select (user_id is not null and kelas_id is null and nama='Siswa Uji A' and alamat='Jl. Uji No. 1' and nomor_telepon='081234567890') from siswa where nis='$NIS1'" | tr -d '[:space:]')" = "t" ] && ok "Siswa baru tercatat dengan biodata dan kelas masih kosong" || bad "Baris siswa baru/biodatanya salah"
 fi
 
 title "2. Login sebelum verifikasi, lalu verifikasi OTP"
@@ -123,7 +125,9 @@ reg guru "uji.e$RUN@gmail.com" "$NIS2" rahasia123 rahasia123;  expect "Role guru
 reg admin "uji.e$RUN@gmail.com" "$NIS2" rahasia123 rahasia123; expect "Role admin ditolak" 422
 reg siswa "uji.e$RUN@gmail.com" "$NIS2" rahasia 123456789 ;    expect "Password != konfirmasi ditolak" 422
 reg siswa "uji.e$RUN@gmail.com" "$NIS2" abc1234 abc1234;      expect "Password 7 karakter ditolak" 422
-reg siswa "uji.e$RUN@gmail.com" "0000000" rahasia123 rahasia123; expect "NIS tidak terdaftar ditolak" 422
+req POST /auth/register "" "{\"role\":\"siswa\",\"name\":\"Uji Otomatis\",\"email\":\"uji.e$RUN@gmail.com\",\"password\":\"rahasia123\",\"password_confirmation\":\"rahasia123\",\"nis\":\"7700001\",\"nomor_telepon\":\"081234567890\"}"; expect "Alamat siswa kosong ditolak" 422
+req POST /auth/register "" "{\"role\":\"siswa\",\"name\":\"Uji Otomatis\",\"email\":\"uji.e$RUN@gmail.com\",\"password\":\"rahasia123\",\"password_confirmation\":\"rahasia123\",\"nis\":\"7700001\",\"alamat\":\"Jl. Uji\"}"; expect "Nomor telepon kosong ditolak" 422
+reg orang_tua "uji.e$RUN@gmail.com" "0000000" rahasia123 rahasia123 "Ortu Uji"; expect "NIS anak belum terdaftar ditolak" 422
 reg siswa "$E1" "$NIS2" rahasia123 rahasia123;                expect "Email yang sudah terverifikasi ditolak" 422
 reg siswa "uji.e$RUN@gmail.com" "$NIS1" rahasia123 rahasia123; expect "NIS yang sudah punya akun terverifikasi ditolak" 422
 
@@ -139,7 +143,7 @@ echo "$BODY" | grep -q "$NIS1" && ok "Daftar anak memuat NIS $NIS1" || bad "Daft
 title "7. Pendaftaran yang belum selesai boleh diulang"
 reg siswa "$E4" "$NIS2" rahasia123 rahasia123 "Siswa Uji B ulang"; expect "Daftar ulang NIS $NIS2 dengan email baru" 201
 C4="$(otp_for "$E4")"; [ -n "$C4" ] && { req POST /auth/verify-otp "" "{\"email\":\"$E4\",\"code\":\"$C4\"}"; expect "Verifikasi pendaftaran ulang" 200; } || bad "OTP pendaftaran ulang tidak diterima"
-[ "$HAVE_DB" = 1 ] && { [ "$(DBX "select count(*) from users where email='$E2'" | tr -d '[:space:]')" = 0 ] && ok "Akun lama yang belum selesai dibersihkan" || bad "Akun lama ($E2) masih ada"; }
+[ "$HAVE_DB" = 1 ] && { [ "$(DBX "select count(*) from users where email='$E2'" | tr -d '[:space:]')" = 0 ] && ok "Akun lama yang belum selesai dibersihkan" || bad "Akun lama ($E2) masih ada"; [ "$(DBX "select nama from siswa where nis='$NIS2'" | tr -d '[:space:]')" = "SiswaUjiBulang" ] && ok "Biodata siswa diperbarui oleh pendaftar baru" || info "Nama siswa hasil daftar ulang tidak terbaca"; }
 
 echo; echo "=============================="
 echo " PASS: $PASS   FAIL: $FAIL   INFO: $INFO"

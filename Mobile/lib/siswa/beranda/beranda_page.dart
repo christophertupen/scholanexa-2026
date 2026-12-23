@@ -11,10 +11,13 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/section_header.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../shared/models/jadwal_item.dart';
+import '../../shared/models/tagihan_item.dart';
 import '../absensi/absensi_page.dart';
 import '../belajar/bank_soal_page.dart';
 import '../state/jadwal_providers.dart';
 import '../state/ringkasan_providers.dart';
+import '../state/tagihan_providers.dart';
+import '../tagihan/tagihan_page.dart';
 import '../widgets/mapel_visual.dart';
 
 /// Beranda siswa: sapaan, pengumuman, jadwal hari ini, dan ringkasan layanan.
@@ -113,7 +116,7 @@ class _BerandaSiswaPageState extends ConsumerState<BerandaSiswaPage> {
               onChanged: (value) => setState(() => _pengingatAktif = value),
             ),
             const SizedBox(height: AppSpacing.sm + 4),
-            _SppCard(onTap: () => _comingSoon(context, 'Detail SPP')),
+            const _SppCard(),
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -170,16 +173,6 @@ class _BerandaSiswaPageState extends ConsumerState<BerandaSiswaPage> {
         ),
       ),
     );
-  }
-
-  void _comingSoon(BuildContext context, String fitur) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$fitur akan tersedia pada tahap berikutnya.'),
-        ),
-      );
   }
 
   Future<void> _abaikanGagal(Future<Object?> future) async {
@@ -577,15 +570,37 @@ class _ReminderCard extends StatelessWidget {
   }
 }
 
-class _SppCard extends StatelessWidget {
-  const _SppCard({required this.onTap});
-
-  final VoidCallback onTap;
+class _SppCard extends ConsumerWidget {
+  const _SppCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tagihan = ref.watch(tagihanSiswaProvider);
+    final sekarang = DateTime.now();
+    final periode = '${sekarang.year}-'
+        '${sekarang.month.toString().padLeft(2, '0')}';
+    final spp = tagihan.maybeWhen(
+      data: (rows) => _sppPeriode(rows, periode),
+      orElse: () => null,
+    );
+    final memuat = tagihan.isLoading;
+    final (StatusTone? tone, String? label) = switch (spp) {
+      final item? => item.lunas
+          ? (StatusTone.success, 'Lunas')
+          : item.terlambat
+              ? (StatusTone.danger, 'Terlambat')
+              : (StatusTone.warning, 'Belum Dibayar'),
+      null => memuat
+          ? (null, null)
+          : tagihan.hasError
+              ? (StatusTone.neutral, 'Gagal dimuat')
+              : (StatusTone.neutral, 'Tidak ada'),
+    };
+
     return AppCard(
-      onTap: onTap,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const TagihanSiswaPage()),
+      ),
       child: Row(
         children: [
           Container(
@@ -615,12 +630,18 @@ class _SppCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Periode bulan berjalan',
+                  memuat
+                      ? 'Memuat status tagihan...'
+                      : 'Periode ${AppFormatters.bulanTahun(sekarang)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
             ),
           ),
+          if (label != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            StatusBadge(label: label, tone: tone ?? StatusTone.neutral),
+          ],
           const Icon(
             Icons.chevron_right_rounded,
             color: AppColors.textTertiary,
@@ -628,6 +649,16 @@ class _SppCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  static TagihanItem? _sppPeriode(List<TagihanItem> rows, String periode) {
+    for (final item in rows) {
+      if (item.jenis == 'spp' && item.periode == periode) {
+        return item;
+      }
+    }
+
+    return null;
   }
 }
 

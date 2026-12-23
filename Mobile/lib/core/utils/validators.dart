@@ -80,4 +80,34 @@ abstract final class Validators {
 
     return null;
   }
+
+  static String? phone(String? value) {
+    final requiredError = required(value, label: 'Nomor telepon');
+
+    if (requiredError != null) {
+      return requiredError;
+    }
+
+    final trimmed = value!.trim();
+
+    if (!RegExp(r'^\+?[0-9]{8,20}$').hasMatch(trimmed)) {
+      return 'Format nomor telepon tidak valid.';
+    }
+
+    return null;
+  }
+
+  static String? address(String? value) {
+    final requiredError = required(value, label: 'Alamat');
+
+    if (requiredError != null) {
+      return requiredError;
+    }
+
+    if (value!.trim().length > 1000) {
+      return 'Alamat maksimal 1000 karakter.';
+    }
+
+    return null;
+  }
 }

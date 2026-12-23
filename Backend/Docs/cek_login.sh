@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Pengecekan otomatis endpoint login ScholaNexa (FastAPI).
 # Jalankan dari folder proyek (yang berisi docker-compose.yml):   bash cek_login.sh
+# Skrip ini memerlukan data demo. Setelah reset data (DataAwalSeeder), jalankan
+# dulu: php artisan db:seed --class=DatabaseSeeder
 # Opsi:  BASE=https://localhost/api   (default)     RUN_LARAVEL=1  (ikut menjalankan php artisan test + pint)
 
 BASE="${BASE:-https://localhost/api}"
@@ -71,7 +73,8 @@ login siswa1@scholanexa.test password
 title "3. Login gagal"
 login admin@admin.com salah;               expect "Password salah ditolak" 401; B1="$BODY"
 login tidakada@gmail.com password;         expect "Email tidak terdaftar ditolak" 401; B2="$BODY"
-[ "$B1" = "$B2" ] && ok "Pesan error sama untuk password salah & email tidak ada" || bad "Pesan error berbeda (membocorkan email terdaftar): '$B1' vs '$B2'"
+echo "$B1" | grep -q "Email atau password salah" && ok "Password salah memakai pesan yang sesuai" || bad "Pesan password salah tidak sesuai: $B1"
+echo "$B2" | grep -q "Maaf, akun Anda tidak terdaftar" && ok "Email tidak terdaftar memakai pesan yang sesuai" || bad "Pesan email tidak terdaftar tidak sesuai: $B2"
 req POST /auth/login "" '{}';              expect "Body kosong -> validasi" 422
 req POST /auth/login "" '{"email":"bukan-email","password":"x"}'; expect "Email tidak valid" 401 422
 

@@ -21,6 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from app.config import settings
 from app.database import get_db
+from app.google_auth import GoogleIdentity
 from app.main import app
 from app.models import (
     ApiSession,
@@ -150,18 +151,25 @@ async def register_siswa_request(
     password: str = "rahasia123",
     password_confirmation: str = "rahasia123",
     nis: str = "2026999001",
+    alamat: str | None = "Jl. Uji No. 1, Bandung",
+    nomor_telepon: str | None = "081234567890",
 ):
-    return await client.post(
-        "/api/auth/register",
-        json={
-            "role": role,
-            "name": name,
-            "email": email,
-            "password": password,
-            "password_confirmation": password_confirmation,
-            "nis": nis,
-        },
-    )
+    payload = {
+        "role": role,
+        "name": name,
+        "email": email,
+        "password": password,
+        "password_confirmation": password_confirmation,
+        "nis": nis,
+    }
+
+    if alamat is not None:
+        payload["alamat"] = alamat
+
+    if nomor_telepon is not None:
+        payload["nomor_telepon"] = nomor_telepon
+
+    return await client.post("/api/auth/register", json=payload)
 
 
 async def login(client: AsyncClient, email: str, password: str = PASSWORD) -> str:
@@ -179,7 +187,7 @@ def auth_header(token: str) -> dict[str, str]:
 
 
 def wrong_otp(code: str) -> str:
-    return "222222" if code == "111111" else "111111"
+    return "2222" if code == "1111" else "1111"
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +205,39 @@ def test_conftest_menolak_database_bukan_test() -> None:
 # ---------------------------------------------------------------------------
 # 4 tes awal yang dipertahankan + tes profil /api/auth/me
 # ---------------------------------------------------------------------------
+
+
+def test_login_email_tidak_terdaftar_dan_password_salah_pesan_berbeda() -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            await create_user(
+                session_factory,
+                email="ada@scholanexa.test",
+                role="siswa",
+            )
+
+            response = await client.post(
+                "/api/auth/login",
+                json={
+                    "email": "belum.terdaftar@scholanexa.test",
+                    "password": PASSWORD,
+                },
+            )
+            assert response.status_code == 401
+            assert response.json() == {
+                "message": "Maaf, akun Anda tidak terdaftar."
+            }
+
+            response = await client.post(
+                "/api/auth/login",
+                json={"email": "ada@scholanexa.test", "password": "salah123"},
+            )
+            assert response.status_code == 401
+            assert response.json() == {
+                "message": "Email atau password salah."
+            }
+
+    asyncio.run(scenario())
 
 
 def test_login_akun_nonaktif_ditolak_403() -> None:
@@ -458,7 +499,7 @@ def test_register_sukses_user_nonaktif_otp_terhash_password_argon2id(
             assert body["email_sent"] is True
             assert len(sent_otp_emails) == 1
             code = sent_otp_emails[0]["code"]
-            assert re.fullmatch(r"\d{6}", code)
+            assert re.fullmatch(r"\d{4}", code)
 
             async with session_factory() as session:
                 user = await session.scalar(
@@ -468,6 +509,15 @@ def test_register_sukses_user_nonaktif_otp_terhash_password_argon2id(
                 assert user.is_active is False
                 assert user.email_verified_at is None
                 assert user.password.startswith("$argon2id$")
+
+                siswa = await session.scalar(
+                    select(Siswa).where(Siswa.nis == "2026999001")
+                )
+                assert siswa is not None
+                assert siswa.user_id == user.id
+                assert siswa.nama == "Calon Pengguna"
+                assert siswa.alamat == "Jl. Uji No. 1, Bandung"
+                assert siswa.nomor_telepon == "081234567890"
 
                 otp = await session.scalar(
                     select(EmailOtp).where(EmailOtp.user_id == user.id)
@@ -479,14 +529,229 @@ def test_register_sukses_user_nonaktif_otp_terhash_password_argon2id(
     asyncio.run(scenario())
 
 
-def test_register_validasi_nis_role_dan_password() -> None:
+def test_register_siswa_nis_baru_membuat_biodata_tanpa_kelas(
+    sent_otp_emails,
+) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            response = await register_siswa_request(
+                client,
+                name="Siswa Baru",
+                email="siswa.baru@gmail.com",
+                nis="2024001",
+                alamat="Jl. Merdeka No. 10",
+                nomor_telepon="081298765432",
+            )
+            assert response.status_code == 201, response.text
+            code = sent_otp_emails[-1]["code"]
+
+            async with session_factory() as session:
+                user = await session.scalar(
+                    select(User).where(User.email == "siswa.baru@gmail.com")
+                )
+                assert user is not None
+                assert user.role == "siswa"
+
+                siswa = await session.scalar(
+                    select(Siswa).where(Siswa.nis == "2024001")
+                )
+                assert siswa is not None
+                assert siswa.user_id == user.id
+                assert siswa.kelas_id is None
+                assert siswa.nama == "Siswa Baru"
+                assert siswa.alamat == "Jl. Merdeka No. 10"
+                assert siswa.nomor_telepon == "081298765432"
+
+            verify = await client.post(
+                "/api/auth/verify-otp",
+                json={"email": "siswa.baru@gmail.com", "code": code},
+            )
+            assert verify.status_code == 200, verify.text
+            token = verify.json()["access_token"]
+
+            me = await client.get("/api/auth/me", headers=auth_header(token))
+            assert me.status_code == 200, me.text
+            profil = me.json()["profil"]
+            assert profil["nis"] == "2024001"
+            assert profil["nama"] == "Siswa Baru"
+            assert profil["kelas_id"] is None
+            assert profil["kelas"] is None
+
+    asyncio.run(scenario())
+
+
+def test_register_siswa_ulang_mengganti_pendaftaran_belum_selesai(
+    sent_otp_emails,
+) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            first = await register_siswa_request(
+                client,
+                name="Nama Lama",
+                email="pendaftar.lama@gmail.com",
+                nis="2024301",
+                alamat="Alamat Lama",
+                nomor_telepon="081111111111",
+            )
+            assert first.status_code == 201, first.text
+
+            async with session_factory() as session:
+                old_user = await session.scalar(
+                    select(User).where(User.email == "pendaftar.lama@gmail.com")
+                )
+                assert old_user is not None
+                old_user_id = old_user.id
+
+            second = await register_siswa_request(
+                client,
+                name="Nama Baru",
+                email="pendaftar.baru@gmail.com",
+                nis="2024301",
+                alamat="Alamat Baru",
+                nomor_telepon="082222222222",
+            )
+            assert second.status_code == 201, second.text
+
+            async with session_factory() as session:
+                assert await session.get(User, old_user_id) is None
+
+                user = await session.scalar(
+                    select(User).where(User.email == "pendaftar.baru@gmail.com")
+                )
+                assert user is not None
+
+                siswa = await session.scalar(
+                    select(Siswa).where(Siswa.nis == "2024301")
+                )
+                assert siswa is not None
+                assert siswa.user_id == user.id
+                assert siswa.kelas_id is None
+                assert siswa.nama == "Nama Baru"
+                assert siswa.alamat == "Alamat Baru"
+                assert siswa.nomor_telepon == "082222222222"
+
+                old_otps = (
+                    await session.scalars(
+                        select(EmailOtp).where(EmailOtp.user_id == old_user_id)
+                    )
+                ).all()
+                assert old_otps == []
+
+    asyncio.run(scenario())
+
+
+def test_register_orang_tua_tertaut_ke_anak_tanpa_kelas(
+    sent_otp_emails,
+) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            anak = await register_siswa_request(
+                client,
+                name="Anak Baru",
+                email="anak.baru@gmail.com",
+                nis="2024302",
+            )
+            assert anak.status_code == 201, anak.text
+            anak_code = sent_otp_emails[-1]["code"]
+            verify_anak = await client.post(
+                "/api/auth/verify-otp",
+                json={"email": "anak.baru@gmail.com", "code": anak_code},
+            )
+            assert verify_anak.status_code == 200, verify_anak.text
+
+            ortu = await register_siswa_request(
+                client,
+                role="orang_tua",
+                name="Ortu Anak Baru",
+                email="ortu.anak.baru@gmail.com",
+                nis="2024302",
+                nomor_telepon="083333333333",
+            )
+            assert ortu.status_code == 201, ortu.text
+            ortu_code = sent_otp_emails[-1]["code"]
+            verify_ortu = await client.post(
+                "/api/auth/verify-otp",
+                json={"email": "ortu.anak.baru@gmail.com", "code": ortu_code},
+            )
+            assert verify_ortu.status_code == 200, verify_ortu.text
+
+            me = await client.get(
+                "/api/auth/me",
+                headers=auth_header(verify_ortu.json()["access_token"]),
+            )
+            assert me.status_code == 200, me.text
+            profil = me.json()["profil"]
+            assert profil["nama"] == "Ortu Anak Baru"
+            assert len(profil["anak"]) == 1
+            assert profil["anak"][0]["nis"] == "2024302"
+            assert profil["anak"][0]["kelas"] is None
+
+            async with session_factory() as session:
+                link = await session.scalar(
+                    select(SiswaOrangTua).where(
+                        SiswaOrangTua.orang_tua_id == profil["orang_tua_id"]
+                    )
+                )
+                assert link is not None
+                assert link.status == "active"
+                assert link.linked_via == "nis"
+
+    asyncio.run(scenario())
+
+
+def test_register_siswa_nis_sudah_terverifikasi_ditolak(sent_otp_emails) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            first = await register_siswa_request(
+                client,
+                email="pemilik.pertama@gmail.com",
+                nis="2024002",
+            )
+            assert first.status_code == 201, first.text
+            code = sent_otp_emails[-1]["code"]
+            verify = await client.post(
+                "/api/auth/verify-otp",
+                json={"email": "pemilik.pertama@gmail.com", "code": code},
+            )
+            assert verify.status_code == 200, verify.text
+
+            second = await register_siswa_request(
+                client,
+                email="pemilik.kedua@gmail.com",
+                nis="2024002",
+            )
+            assert second.status_code == 422
+            assert "nis" in second.json()["errors"]
+
+            async with session_factory() as session:
+                users = (
+                    await session.scalars(
+                        select(User).where(
+                            User.email == "pemilik.kedua@gmail.com"
+                        )
+                    )
+                ).all()
+                assert users == []
+
+    asyncio.run(scenario())
+
+
+def test_register_validasi_biodata_role_dan_password() -> None:
     async def scenario() -> None:
         async with app_context() as (client, session_factory):
             await create_siswa_master(session_factory, nis="2026999001")
 
-            res_nis = await register_siswa_request(client, nis="0000000")
-            assert res_nis.status_code == 422
-            assert "nis" in res_nis.json()["errors"]
+            res_alamat = await register_siswa_request(
+                client, email="tanpa.alamat@gmail.com", alamat="   "
+            )
+            assert res_alamat.status_code == 422
+            assert "alamat" in res_alamat.json()["errors"]
+
+            res_telepon = await register_siswa_request(
+                client, email="tanpa.telepon@gmail.com", nomor_telepon=None
+            )
+            assert res_telepon.status_code == 422
+            assert "nomor_telepon" in res_telepon.json()["errors"]
 
             for role in ("guru", "admin", "akademik"):
                 res_role = await register_siswa_request(
@@ -687,6 +952,7 @@ def test_orang_tua_tertaut_ke_anak_dan_me_memuat_anak(sent_otp_emails) -> None:
                 name="Ortu Uji",
                 email="ortu.reg@gmail.com",
                 nis="2026999001",
+                nomor_telepon="089988776655",
             )
             assert res_reg.status_code == 201
             code = sent_otp_emails[-1]["code"]
@@ -716,6 +982,40 @@ def test_orang_tua_tertaut_ke_anak_dan_me_memuat_anak(sent_otp_emails) -> None:
                 assert link is not None
                 assert link.status == "active"
                 assert link.linked_via == "nis"
+
+                orang_tua = await session.get(OrangTua, profil["orang_tua_id"])
+                assert orang_tua is not None
+                assert orang_tua.nama == "Ortu Uji"
+                assert orang_tua.nomor_telepon == "089988776655"
+
+    asyncio.run(scenario())
+
+
+def test_register_orang_tua_nis_anak_belum_terdaftar_ditolak(
+    sent_otp_emails,
+) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            response = await register_siswa_request(
+                client,
+                role="orang_tua",
+                name="Ortu Baru",
+                email="ortu.belum.ada@gmail.com",
+                nis="0000000",
+            )
+            assert response.status_code == 422
+            assert "NIS anak belum terdaftar." in response.json()["errors"]["nis"]
+            assert sent_otp_emails == []
+
+            async with session_factory() as session:
+                assert (
+                    await session.scalar(
+                        select(User).where(
+                            User.email == "ortu.belum.ada@gmail.com"
+                        )
+                    )
+                ) is None
+                assert (await session.scalars(select(OrangTua))).all() == []
 
     asyncio.run(scenario())
 
@@ -902,5 +1202,399 @@ def test_ganti_email_otp_request_verify_dan_validasi(sent_otp_emails) -> None:
                     select(EmailOtp).where(EmailOtp.user_id == user_id)
                 )
                 assert otp is not None and otp.consumed_at is not None
+
+    asyncio.run(scenario())
+
+
+# ---------------------------------------------------------------------------
+# Lupa sandi, reset sandi, dan login Google
+# ---------------------------------------------------------------------------
+
+
+def test_forgot_password_generik_dan_reset_mencabut_sesi(sent_otp_emails) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            await create_user(
+                session_factory,
+                email="reset.sandi@scholanexa.test",
+                role="siswa",
+            )
+
+            token = await login(client, "reset.sandi@scholanexa.test")
+
+            # Email tidak terdaftar tetap mendapat respons generik tanpa kirim.
+            response = await client.post(
+                "/api/auth/forgot-password",
+                json={"email": "tidak.terdaftar@scholanexa.test"},
+            )
+            assert response.status_code == 200
+            assert "Jika email terdaftar" in response.json()["message"]
+            assert sent_otp_emails == []
+
+            # Email terdaftar mengirim OTP reset.
+            response = await client.post(
+                "/api/auth/forgot-password",
+                json={"email": "reset.sandi@scholanexa.test"},
+            )
+            assert response.status_code == 200, response.text
+            assert len(sent_otp_emails) == 1
+            code = sent_otp_emails[0]["code"]
+
+            async with session_factory() as session:
+                otp = await session.scalar(
+                    select(EmailOtp).where(
+                        EmailOtp.email_target == "reset.sandi@scholanexa.test"
+                    )
+                )
+                assert otp is not None
+                assert otp.purpose == "reset_password"
+                assert otp.code_hash != code
+
+            # Permintaan ulang dalam 60 detik tidak mengirim email baru.
+            response = await client.post(
+                "/api/auth/forgot-password",
+                json={"email": "reset.sandi@scholanexa.test"},
+            )
+            assert response.status_code == 200
+            assert len(sent_otp_emails) == 1
+
+            # Kode salah ditolak.
+            response = await client.post(
+                "/api/auth/reset-password",
+                json={
+                    "email": "reset.sandi@scholanexa.test",
+                    "code": wrong_otp(code),
+                    "password": "sandiBaru123",
+                    "password_confirmation": "sandiBaru123",
+                },
+            )
+            assert response.status_code == 422
+            assert "code" in response.json()["errors"]
+
+            # Konfirmasi kata sandi harus cocok.
+            response = await client.post(
+                "/api/auth/reset-password",
+                json={
+                    "email": "reset.sandi@scholanexa.test",
+                    "code": code,
+                    "password": "sandiBaru123",
+                    "password_confirmation": "berbeda123",
+                },
+            )
+            assert response.status_code == 422
+            assert "password_confirmation" in response.json()["errors"]
+
+            # Kode benar mengganti kata sandi.
+            response = await client.post(
+                "/api/auth/reset-password",
+                json={
+                    "email": "reset.sandi@scholanexa.test",
+                    "code": code,
+                    "password": "sandiBaru123",
+                    "password_confirmation": "sandiBaru123",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["email"] == "reset.sandi@scholanexa.test"
+
+            # Sesi lama dicabut setelah kata sandi berganti.
+            assert (
+                await client.get("/api/auth/me", headers=auth_header(token))
+            ).status_code == 401
+
+            # Kata sandi lama gagal, kata sandi baru berhasil.
+            response = await client.post(
+                "/api/auth/login",
+                json={
+                    "email": "reset.sandi@scholanexa.test",
+                    "password": PASSWORD,
+                },
+            )
+            assert response.status_code == 401
+
+            response = await client.post(
+                "/api/auth/login",
+                json={
+                    "email": "reset.sandi@scholanexa.test",
+                    "password": "sandiBaru123",
+                },
+            )
+            assert response.status_code == 200, response.text
+
+    asyncio.run(scenario())
+
+
+def test_reset_password_otp_kedaluwarsa_ditolak(sent_otp_emails) -> None:
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            await create_user(
+                session_factory,
+                email="reset.kedaluwarsa@scholanexa.test",
+                role="siswa",
+            )
+
+            response = await client.post(
+                "/api/auth/forgot-password",
+                json={"email": "reset.kedaluwarsa@scholanexa.test"},
+            )
+            assert response.status_code == 200
+            code = sent_otp_emails[-1]["code"]
+
+            async with session_factory() as session:
+                otp = await session.scalar(
+                    select(EmailOtp).where(
+                        EmailOtp.email_target == "reset.kedaluwarsa@scholanexa.test"
+                    )
+                )
+                assert otp is not None
+                otp.expires_at = now_local() - timedelta(seconds=1)
+                await session.commit()
+
+            response = await client.post(
+                "/api/auth/reset-password",
+                json={
+                    "email": "reset.kedaluwarsa@scholanexa.test",
+                    "code": code,
+                    "password": "sandiBaru123",
+                    "password_confirmation": "sandiBaru123",
+                },
+            )
+            assert response.status_code == 422
+            assert "code" in response.json()["errors"]
+
+    asyncio.run(scenario())
+
+
+def test_google_login_belum_dikonfigurasi(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "google_client_ids", "")
+
+    async def scenario() -> None:
+        async with app_context() as (client, _):
+            config = await client.get("/api/auth/google/config")
+            assert config.status_code == 200
+            assert config.json() == {
+                "enabled": False,
+                "server_client_id": None,
+            }
+
+            response = await client.post(
+                "/api/auth/google", json={"id_token": "token-google-palsu"}
+            )
+            assert response.status_code == 503
+            assert response.json() == {
+                "message": "Login Google belum dikonfigurasi pada server."
+            }
+
+    asyncio.run(scenario())
+
+
+def test_google_config_mengembalikan_client_id_pertama(monkeypatch) -> None:
+    monkeypatch.setattr(
+        settings,
+        "google_client_ids",
+        "web-client.apps.googleusercontent.com, android-client.apps.googleusercontent.com",
+    )
+
+    async def scenario() -> None:
+        async with app_context() as (client, _):
+            response = await client.get("/api/auth/google/config")
+            assert response.status_code == 200
+            assert response.json() == {
+                "enabled": True,
+                "server_client_id": "web-client.apps.googleusercontent.com",
+            }
+
+    asyncio.run(scenario())
+
+
+def test_google_login_akun_baru_siswa_dan_login_ulang(monkeypatch) -> None:
+    async def fake_verifier(_: str) -> GoogleIdentity:
+        return GoogleIdentity(
+            email="google.siswa@gmail.com",
+            name="Siswa Google",
+            avatar_url="https://example.test/avatar.png",
+        )
+
+    monkeypatch.setattr("app.auth_register.verify_google_id_token", fake_verifier)
+
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            response = await client.post(
+                "/api/auth/google",
+                json={
+                    "id_token": "google-id-token",
+                    "role": "siswa",
+                    "nis": "2024900001",
+                },
+            )
+            assert response.status_code == 200, response.text
+            data = response.json()
+            assert data["user"]["role"] == "siswa"
+            assert data["user"]["email"] == "google.siswa@gmail.com"
+            assert data["user"]["is_active"] is True
+            assert data["user"]["email_verified_at"] is not None
+
+            me = await client.get(
+                "/api/auth/me", headers=auth_header(data["access_token"])
+            )
+            assert me.status_code == 200
+            assert me.json()["profil"]["nis"] == "2024900001"
+            assert me.json()["profil"]["kelas"] is None
+
+            async with session_factory() as session:
+                user = await session.scalar(
+                    select(User).where(User.email == "google.siswa@gmail.com")
+                )
+                assert user is not None
+                assert user.password.startswith("$argon2id$")
+                assert user.name == "Siswa Google"
+                assert user.avatar_url == "https://example.test/avatar.png"
+
+                siswa = await session.scalar(
+                    select(Siswa).where(Siswa.nis == "2024900001")
+                )
+                assert siswa is not None
+                assert siswa.user_id == user.id
+                assert siswa.kelas_id is None
+                assert siswa.nama == "Siswa Google"
+
+            # Login berikutnya cukup dengan token Google.
+            response = await client.post(
+                "/api/auth/google", json={"id_token": "google-id-token"}
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["user"]["id"] == data["user"]["id"]
+
+    asyncio.run(scenario())
+
+
+def test_google_login_akun_baru_orang_tua_tertaut_ke_anak(monkeypatch) -> None:
+    async def fake_verifier(_: str) -> GoogleIdentity:
+        return GoogleIdentity(email="google.ortu@gmail.com", name="Ortu Google")
+
+    monkeypatch.setattr("app.auth_register.verify_google_id_token", fake_verifier)
+
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            siswa_id, _ = await create_siswa_master(
+                session_factory, nis="2026999102"
+            )
+
+            response = await client.post(
+                "/api/auth/google",
+                json={
+                    "id_token": "google-id-token",
+                    "role": "orang_tua",
+                    "nis": "2026999102",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["user"]["role"] == "orang_tua"
+
+            async with session_factory() as session:
+                user = await session.scalar(
+                    select(User).where(User.email == "google.ortu@gmail.com")
+                )
+                assert user is not None
+
+                orang_tua = await session.scalar(
+                    select(OrangTua).where(OrangTua.user_id == user.id)
+                )
+                assert orang_tua is not None
+
+                link = await session.scalar(
+                    select(SiswaOrangTua).where(
+                        SiswaOrangTua.siswa_id == siswa_id,
+                        SiswaOrangTua.orang_tua_id == orang_tua.id,
+                    )
+                )
+                assert link is not None
+                assert link.linked_via == "google"
+
+    asyncio.run(scenario())
+
+
+def test_google_login_akun_baru_wajib_role_dan_nis(monkeypatch) -> None:
+    async def fake_verifier(_: str) -> GoogleIdentity:
+        return GoogleIdentity(email="google.baru@gmail.com")
+
+    monkeypatch.setattr("app.auth_register.verify_google_id_token", fake_verifier)
+
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            await create_siswa_master(session_factory, nis="2026999103")
+
+            response = await client.post(
+                "/api/auth/google",
+                json={
+                    "id_token": "google-id-token",
+                    "role": "guru",
+                    "nis": "2026999103",
+                },
+            )
+            assert response.status_code == 422
+            assert "role" in response.json()["errors"]
+
+            response = await client.post(
+                "/api/auth/google",
+                json={"id_token": "google-id-token", "role": "siswa"},
+            )
+            assert response.status_code == 422
+            assert "nis" in response.json()["errors"]
+
+            response = await client.post(
+                "/api/auth/google",
+                json={
+                    "id_token": "google-id-token",
+                    "role": "orang_tua",
+                    "nis": "0000000",
+                },
+            )
+            assert response.status_code == 422
+            assert "nis" in response.json()["errors"]
+            assert "NIS anak belum terdaftar." in response.json()["errors"]["nis"]
+
+    asyncio.run(scenario())
+
+
+def test_google_login_menolak_role_web_dan_akun_nonaktif(monkeypatch) -> None:
+    async def fake_verifier(token: str) -> GoogleIdentity:
+        return GoogleIdentity(email=token)
+
+    monkeypatch.setattr("app.auth_register.verify_google_id_token", fake_verifier)
+
+    async def scenario() -> None:
+        async with app_context() as (client, session_factory):
+            await create_user(
+                session_factory,
+                email="google.admin@scholanexa.test",
+                role="admin",
+            )
+            await create_user(
+                session_factory,
+                email="google.nonaktif@scholanexa.test",
+                role="siswa",
+                is_active=False,
+            )
+
+            response = await client.post(
+                "/api/auth/google",
+                json={"id_token": "google.admin@scholanexa.test"},
+            )
+            assert response.status_code == 403
+            assert response.json() == {
+                "message": (
+                    "Login Google hanya tersedia untuk akun siswa dan orang tua."
+                )
+            }
+
+            response = await client.post(
+                "/api/auth/google",
+                json={"id_token": "google.nonaktif@scholanexa.test"},
+            )
+            assert response.status_code == 403
+            assert response.json() == {
+                "message": "Akun Anda dinonaktifkan. Hubungi pihak sekolah."
+            }
 
     asyncio.run(scenario())

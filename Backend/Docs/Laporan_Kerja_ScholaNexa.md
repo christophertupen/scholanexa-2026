@@ -9,7 +9,7 @@
 | **Periode** | 20 November 2026 – 1 Desember 2026 |
 | **Cakupan** | Laravel (web/panel), FastAPI (API mobile), registrasi/OTP, sesi JWT, GraphQL baca + mutation, otorisasi REST mobile, unggah berkas, aplikasi Flutter siswa tahap 0–6, Dokumen BRD/PRD/OpenAPI |
 | **Dokumen terkait** | `Docs/BRD_Pemob_final.md`, `Docs/PRD_Final.md`, `Docs/openapi.yaml`, `Docs/schema.graphql`, `Docs/Gantt Chart ScholaNexa.html`, `ERD/CATATAN-ALIGNMENT.md`, `Mobile/README.md` |
-| **Pembaruan terakhir** | 5 Desember 2026 — aplikasi Flutter siswa tahap 0–6 selesai (fondasi, autentikasi, router, beranda, jadwal, ringkasan, Belajar materi/tugas + unggah jawaban); `flutter analyze` 0 issue, 73 test lulus, build web release sukses |
+| **Pembaruan terakhir** | 17 Desember 2026 — OTP diubah menjadi 4 digit (Iterasi 28 di bagian 18); sebelumnya perbaikan startup Docker (Iterasi 27 di bagian 17), pesan login email belum terdaftar dan konfigurasi Google dari backend (Iterasi 26 di bagian 16) |
 
 ---
 
@@ -248,7 +248,7 @@ Aturan yang diterapkan:
 - User baru `is_active=false`, password argon2id satu kali hash, role kolom `users.role`.
 - Siswa: `siswa.user_id` diisi. Orang tua: dibuat `orang_tua` + `siswa_orang_tua` (`status='active'`, `linked_via='nis'`).
 - Role Spatie disinkronkan ke `model_has_roles` (guard `web`, `model_type App\Models\User`).
-- OTP 6 digit acak (`secrets`), berlaku 5 menit, maksimal 3 percobaan, disimpan sebagai **HMAC-SHA256** (`OTP_SECRET` fallback `JWT_SECRET`), dibandingkan dengan `hmac.compare_digest`.
+- OTP 4 digit acak (`secrets`), berlaku 5 menit, maksimal 3 percobaan, disimpan sebagai **HMAC-SHA256** (`OTP_SECRET` fallback `JWT_SECRET`), dibandingkan dengan `hmac.compare_digest`.
 - Percobaan salah menambah `attempts` dan **di-commit** walau respons 422; percobaan ke-4 ditolak 429 walau kode benar.
 - OTP yang sudah dipakai diisi `consumed_at` dan tidak bisa dipakai lagi.
 - Resend minimal 60 detik (429 + sisa detik); respons untuk email terdaftar/tidak terdaftar selalu 200 generik.
@@ -832,6 +832,220 @@ flutter test             # 73 test lulus
 flutter build web --release
 flutter run -d linux     # gunakan desktop; Flutter web butuh CORS di FastAPI
 ```
+
+---
+
+---
+
+## 14. Pembaruan Iterasi 7–23 (9–16 Desember 2026)
+
+Rincian teknis tiap iterasi ada di `Mobile/CATATAN-ALIGNMENT.md` dan
+`progress.md`. Ringkasannya:
+
+| Iterasi | Tanggal | Hasil |
+|---|---|---|
+| 7 | 9 Des 2026 | **Absensi Guru** dari aplikasi (Jadwal/Beranda); guru hanya mengelola absensi jadwal miliknya |
+| 8 | 9 Des 2026 | **Bank Soal**: guru unggah PDF, siswa kelas 12 melihat/mengunduh; isolasi kepemilikan |
+| 9 | 10 Des 2026 | **Ganti Email dengan OTP** untuk guru |
+| 10 | 10 Des 2026 | **Status kelulusan** dan **daftar siswa per kelas** dengan pencarian |
+| 11 | 10 Des 2026 | **Ubah/hapus** materi, tugas, dan bank soal (termasuk ganti lampiran opsional) |
+| 12 | 12 Des 2026 | **Rekap absensi guru** dan **pratinjau PDF** bank soal di aplikasi |
+| 13 | 12 Des 2026 | **Rekap absensi siswa & orang tua** dengan komponen bersama |
+| 14 | 12 Des 2026 | **Penyederhanaan struktur folder** mobile (`core/shared/auth/role`) |
+| 15 | 14 Des 2026 | **Tagihan Orang Tua & Midtrans Snap** (checkout, WebView, webhook) |
+| 16 | 14 Des 2026 | **Autentikasi & OTP selesai**: login Google, lupa sandi, reset sandi |
+| 17 | 14 Des 2026 | **Modul Siswa selesai**: ganti email, bank soal, bantuan, pengaturan, status SPP |
+| 18 | 15 Des 2026 | **Modul Guru selesai**: Bantuan & Pengaturan Akun; aturan Docker di `Batasan.md` |
+| 19 | 15 Des 2026 | **Midtrans Orang Tua aman**: config endpoint, checkout idempoten, webhook signature + nominal |
+| 20 | 15 Des 2026 | **Modul Orang Tua selesai**: akun, anak terhubung, Bantuan, Pengaturan, Ganti Email |
+| 21 | 15 Des 2026 | **Kepatuhan Android 13+**: `minSdk 33`, cek `sdkInt`, blokir web/desktop/emulator |
+| 22 | 15 Des 2026 | **Reset data dummy**: 10 mapel baru, `DataAwalSeeder`, `AdminAwalSeeder`, IP Wi-Fi `192.168.1.6` |
+| 23 | 16 Des 2026 | **Rencana blackbox/UAT** di `Docs/Blackbox_Testing_ScholaNexa.md` |
+
+### 14.1 Data setelah reset (Iterasi 22)
+
+- Dihapus: seluruh akun demo, guru, orang tua, jadwal, materi, tugas,
+  pengumpulan, nilai, absensi, bank soal, tagihan, transaksi, dan biaya
+  sekolah. Backup sebelum reset: `/tmp/scholanexa-backup-20261215-123630.sql`.
+- Disisakan: role/permission, 2 tahun ajaran, kelas `10-A`/`11-A`/`12-A`,
+  **10 mata pelajaran** (Bahasa Indonesia, Bahasa Inggris, Pendidikan Agama,
+  Pendidikan Pancasila, Matematika, Sejarah, PJOK, Informatika, Seni Prakarya,
+  Mulok), pengaturan website, dan admin `admin@scholanexa.test` / `password`
+  untuk panel web. (Dua siswa tanpa akun `2026999001`/`2026999002` dari reset
+  Iterasi 22 kemudian dihapus pada Iterasi 25.)
+- Kode mapel lama `IPA-01`/`IPS-01` diganti `PAI-01`/`SEJ-01` pada seeder demo
+  agar `DatabaseSeeder` tetap konsisten bila dipakai lagi.
+
+### 14.2 Status & verifikasi (16 Desember 2026)
+
+| Area | Status |
+|---|---|
+| Mobile Siswa, Guru, Orang Tua | Selesai, seluruh tab berfungsi |
+| Android 13+ | Ditegakkan di `minSdk` dan runtime |
+| Testing otomatis | FastAPI **63 passed**, Laravel **23 passed (169 assertions)**, `flutter analyze` 0 issue, `flutter test` **131 passed** |
+| Blackbox/UAT | Rencana siap di `Docs/Blackbox_Testing_ScholaNexa.md`; eksekusi di HP fisik belum dilakukan |
+| Kesiapan rilis | ±52% — tertahan release signing/`applicationId`, key Midtrans/Google, TLS valid untuk build release, dan UAT |
+
+### 14.3 Langkah berikutnya
+
+1. Jalankan suite `Docs/Blackbox_Testing_ScholaNexa.md`: siapkan akun dari nol
+   lalu eksekusi 79 kasus.
+2. Isi `MIDTRANS_SERVER_KEY`/`CLIENT_KEY` dan `GOOGLE_CLIENT_IDS`, lalu uji
+   sandbox dan login Google.
+3. Tetapkan `applicationId` final, keystore release, SHA-1/SHA-256, dan bangun
+   ulang APK release (APK lama dibuat sebelum `minSdk 33`).
+4. Commit perubahan yang belum masuk repo.
+
+---
+
+## 15. Pembaruan Iterasi 25 — Registrasi Mandiri & Login Google (17 Desember 2026)
+
+### 15.1 Ringkasan
+
+Pendaftaran siswa dan orang tua kini mengisi biodata lengkap dan langsung
+tercatat di database. Siswa boleh memakai NIS baru tanpa menunggu admin;
+kelas tetap diatur admin belakangan. Dua siswa contoh dari reset sebelumnya
+dihapus sehingga database mulai dari kondisi bersih.
+
+### 15.2 Perubahan Backend
+
+| Area | Perubahan |
+|---|---|
+| Registrasi siswa | `POST /api/auth/register` menerima `alamat` (wajib untuk siswa) dan `nomor_telepon` (wajib). NIS baru langsung membuat baris `siswa` dengan `kelas_id = NULL`; NIS lama tanpa akun/belum terverifikasi boleh diklaim ulang, NIS yang sudah terverifikasi ditolak |
+| Registrasi orang tua | Data diri disimpan ke `orang_tua`; NIS anak wajib sudah ada di `siswa`, jika belum ditolak dengan pesan `NIS anak belum terdaftar.`; relasi `siswa_orang_tua` dibuat `active` dengan `linked_via = 'nis'` |
+| Login Google | Akun baru siswa boleh memakai NIS baru (membuat `siswa` tanpa kelas); orang tua wajib NIS anak terdaftar; relasi memakai `linked_via = 'google'`; pendaftaran OTP yang belum selesai dibersihkan sebelum NIS diklaim |
+| Skema | `siswa.kelas_id` menjadi nullable; constraint `linked_via` menerima `google`. Migrasi Laravel `2026_12_17_000001_allow_nullable_siswa_kelas_and_google_link.php`, migrasi awal, model/serializer/GraphQL, endpoint tagihan/bank soal/unggah, dan resource admin disesuaikan agar aman saat kelas masih kosong |
+| Data contoh | `SiswaTanpaAkunSeeder` dihapus beserta panggilannya; migrasi baru menghapus `2026999001`/`2026999002` hanya jika belum diklaim dan tidak punya data turunan |
+
+### 15.3 Perubahan Mobile
+
+- Form registrasi siswa menambah **Alamat** dan **Nomor Telepon**; orang tua
+  mengisi **Nomor Telepon**. Info bahwa kelas diisi admin ditampilkan pada
+  form siswa.
+- Repository/controller meneruskan field baru ke API; validasi telepon/alamat
+  ditambahkan. Pesan error Google (konfigurasi kosong, token gagal, dsb.)
+  diterjemahkan menjadi pesan yang bisa ditindaklanjuti di banner login.
+- Test mobile diperbarui/ditambah untuk registrasi siswa/orang tua, NIS baru,
+  orang tua dengan NIS belum terdaftar, dan error Google.
+
+### 15.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | **0 issue** |
+| `flutter test` | **135 passed** |
+| `python3 -m compileall -q app tests` (FastAPI) | Sukses |
+| `pytest` FastAPI / test Laravel | **Belum dijalankan ulang** — Docker tidak aktif pada lingkungan iterasi ini; migrasi juga belum diterapkan ke DB live |
+| Migrasi data contoh | Akan berjalan saat `php artisan migrate` dijalankan pada stack aktif |
+
+Catatan: referensi siswa contoh pada bagian 5 (Fase 3) dan Iterasi 22 adalah
+catatan historis; kondisi terkini tidak lagi menyimpan siswa contoh.
+
+---
+
+## 16. Pembaruan Iterasi 26 — Perbaikan Login & Konfigurasi Google (17 Desember 2026)
+
+### 16.1 Ringkasan
+
+Dua kendala login diperbaiki: pesan untuk email yang belum terdaftar kini
+eksplisit, dan konfigurasi Google Sign-In tidak lagi memerlukan build ulang
+aplikasi saat Web Client ID diisi di backend.
+
+### 16.2 Perubahan
+
+| Area | Perubahan |
+|---|---|
+| Login email | `POST /api/auth/login` membalas `401` dengan `Maaf, akun Anda tidak terdaftar.` bila email tidak ada; password salah tetap `Email atau password salah.` |
+| Konfigurasi Google | Endpoint publik `GET /api/auth/google/config` mengembalikan `enabled` dan `server_client_id` (item pertama `GOOGLE_CLIENT_IDS`) |
+| Mobile Google | `PluginGoogleAuthClient` mengambil `server_client_id` dari backend bila `GOOGLE_SERVER_CLIENT_ID` tidak diisi saat build; define build-time tetap didukung sebagai override. Pesan error membedakan konfigurasi server kosong dan OAuth Android (`package`/SHA-1) tidak cocok |
+| Test | Test backend untuk pesan login dan endpoint config Google ditambahkan; test mobile untuk pesan akun belum terdaftar dan config server kosong ditambahkan |
+
+### 16.3 Konfigurasi Login Google
+
+1. Di Google Cloud Console, buat **OAuth 2.0 Client ID** tipe **Web application**
+   (gunakan sebagai `GOOGLE_CLIENT_IDS`).
+2. Buat **OAuth 2.0 Client ID** tipe **Android** dengan package
+   `com.example.projek` dan SHA-1 keystore yang dipakai build (debug/release).
+3. Isi `GOOGLE_CLIENT_IDS=<web-client-id>.apps.googleusercontent.com` di
+   `Backend/.env`, lalu buat ulang container FastAPI agar env terbaca.
+4. `google-services.json` tidak wajib untuk package `google_sign_in`; Android
+   tetap memerlukan Android OAuth client yang cocok dengan package + SHA-1.
+
+### 16.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | **0 issue** |
+| `flutter test` | **137 passed** |
+| `python3 -m compileall -q app tests` (FastAPI) | Sukses |
+| `pytest` FastAPI / test Laravel | **Belum dijalankan ulang** — Docker tidak aktif; 2 tes backend baru belum dieksekusi |
+| Login Google end-to-end | Menunggu `GOOGLE_CLIENT_IDS` + OAuth Android diisi pengguna |
+
+---
+
+## 17. Pembaruan Iterasi 27 — Perbaikan Startup Docker (17 Desember 2026)
+
+### 17.1 Ringkasan
+
+Kegagalan startup `dcu` (`scholanexa_fastapi` unhealthy lalu `nginx` tidak
+start) disebabkan oleh cold start Docker Desktop WSL2: container `fastapi`
+dan `php` dibuat sebelum proxy bind mount WSL siap, sehingga `/app` dan
+`/var/www/html` ter-mount sebagai direktori kosong. Perbaikan dibuat agar
+container keluar dan di-restart otomatis sampai mount tersedia.
+
+### 17.2 Perubahan
+
+| Area | Perubahan |
+|---|---|
+| `Backend/docker-compose.yml` | `restart: unless-stopped` untuk `php`, `fastapi`, `nginx`; command `fastapi` memeriksa `/app/app/main.py` sebelum menjalankan `uvicorn` dan keluar bila mount kosong |
+| `Backend/php/docker-entrypoint.sh` | Memeriksa `/var/www/html/artisan`; jika source belum terlihat, container keluar agar di-restart dan tidak lagi menjalankan `composer create-project` ke mount kosong |
+
+### 17.3 Verifikasi
+
+| Item | Status |
+|---|---|
+| `docker compose config -q` | Valid |
+| `bash -n Backend/php/docker-entrypoint.sh` | Sukses |
+| `git diff --check` | Bersih |
+| `pytest` FastAPI | **70 passed** |
+| Test Laravel | **27 passed (191 assertions)** |
+| Migrasi `2026_12_17_000001_allow_nullable_siswa_kelas_and_google_link` | Sudah `Ran` di DB live |
+| Recreate stack oleh agent | Tidak dilakukan (sesuai `Batasan.md`); pengguna menjalankan `dcu` dari `Backend` agar `php`, `fastapi`, dan `nginx` dibuat ulang dengan konfigurasi baru |
+
+---
+
+## 18. Pembaruan Iterasi 28 — OTP 4 Digit (17 Desember 2026)
+
+### 18.1 Ringkasan
+
+Kode OTP untuk registrasi, ganti email, dan reset sandi diubah dari 6 digit
+menjadi **4 digit** di backend dan mobile agar lebih ringkas diisi pengguna.
+
+### 18.2 Perubahan
+
+| Area | Perubahan |
+|---|---|
+| `Backend/fastapi/app/auth_register.py` | `OTP_CODE_LENGTH = 4`; generator kode memakai `secrets.randbelow(10 ** OTP_CODE_LENGTH)`; `CODE_PATTERN = ^\d{4}$`; pesan validasi menjadi `Kode OTP harus 4 digit angka.` |
+| `Backend/fastapi/tests/test_auth.py` | `wrong_otp` memakai kode 4 digit; assertion format kode menjadi `\d{4}` |
+| `Mobile/lib/auth/widgets/otp_input.dart` | `OtpInput.length = 4` |
+| `Mobile/lib/auth/pages/otp_page.dart` | Pesan validasi dan subjudul memakai 4 digit |
+| `Mobile/lib/auth/pages/forgot_password_page.dart` | Validasi kode reset `^\d{4}$` dan pesan 4 digit |
+| `Mobile/lib/auth/pages/change_email_page.dart` | Validasi `^\d{4}$`, batas input 4 digit, teks bantuan/hint 4 digit |
+| `Mobile/lib/siswa/akun/bantuan_page.dart` | Teks bantuan "empat digit" |
+| Tes mobile | Tes OTP, reset sandi, dan ganti email disesuaikan ke 4 digit |
+| Dokumentasi & skrip | `Docs/cek_registrasi.sh`, `PRD_Final`, `BRD_Pemob_final`, `Mobile/README.md`, `Mobile/CATATAN-ALIGNMENT.md`, `progress.md` |
+
+### 18.3 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | **0 issue** |
+| `flutter test` | **137 passed** |
+| `pytest` FastAPI | Belum dijalankan ulang setelah perubahan OTP (hasil terakhir sebelum perubahan: **70 passed**); stack Docker berhenti saat verifikasi |
+| `python3 -m compileall -q app tests` | Sukses |
+| Cek generator & regex OTP 4 digit | Sukses (1000 sampel 4 digit, menolak 3/5 digit) |
+| `bash -n Backend/Docs/cek_registrasi.sh` | Sukses |
+| `git diff --check` | Bersih |
 
 ---
 

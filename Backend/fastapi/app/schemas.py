@@ -20,6 +20,8 @@ class RegisterIn(ApiModel):
     password: str
     password_confirmation: str
     nis: str = Field(min_length=1, max_length=20)
+    alamat: str | None = Field(default=None, max_length=1000)
+    nomor_telepon: str | None = Field(default=None, max_length=20)
 
 
 class VerifyOtpIn(ApiModel):
@@ -38,6 +40,23 @@ class ChangeEmailRequestIn(ApiModel):
 class ChangeEmailVerifyIn(ApiModel):
     email: str
     code: str
+
+
+class ForgotPasswordIn(ApiModel):
+    email: str
+
+
+class ResetPasswordIn(ApiModel):
+    email: str
+    code: str
+    password: str
+    password_confirmation: str
+
+
+class GoogleLoginIn(ApiModel):
+    id_token: str = Field(min_length=10)
+    role: str | None = None
+    nis: str | None = Field(default=None, max_length=20)
 
 
 class MateriIn(ApiModel):
@@ -117,7 +136,11 @@ class AbsensiBulkIn(ApiModel):
 class TagihanStoreIn(ApiModel):
     siswa_id: int
     jenis: Literal["spp", "buku", "seragam"]
-    periode: str | None = Field(default=None, max_length=7)
+    periode: str | None = Field(
+        default=None,
+        max_length=7,
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+    )
 
 
 class TagihanUpdateIn(ApiModel):
@@ -138,6 +161,12 @@ class PembayaranIn(ApiModel):
     midtrans_response: dict | None = None
     expired_at: datetime | None = None
     paid_at: datetime | None = None
+
+
+class CheckoutPembayaranIn(ApiModel):
+    """Tagihan yang dipilih orang tua dalam satu sesi pembayaran."""
+
+    tagihan_ids: list[int] = Field(min_length=1, max_length=20)
 
 
 class PengaturanWebsiteIn(ApiModel):

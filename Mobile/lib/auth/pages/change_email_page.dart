@@ -10,6 +10,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../state/providers.dart';
 
@@ -33,7 +34,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
   bool _loading = false;
   int _cooldown = 0;
   Timer? _timer;
-  String? _error;
   String? _infoMessage;
   Map<String, String> _fieldErrors = {};
 
@@ -64,14 +64,21 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
     });
   }
 
+  void _tampilkanError(String message, {String title = 'Terjadi Kesalahan'}) {
+    if (!mounted) {
+      return;
+    }
+
+    showAppErrorDialog(context, title: title, message: message);
+  }
+
   void _clearError(String field) {
-    if (!_fieldErrors.containsKey(field) && _error == null) {
+    if (!_fieldErrors.containsKey(field)) {
       return;
     }
 
     setState(() {
       _fieldErrors = Map.of(_fieldErrors)..remove(field);
-      _error = null;
     });
   }
 
@@ -100,8 +107,8 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
       return 'Kode OTP wajib diisi.';
     }
 
-    if (!RegExp(r'^\d{6}$').hasMatch(trimmed)) {
-      return 'Kode OTP harus 6 digit angka.';
+    if (!RegExp(r'^\d{4}$').hasMatch(trimmed)) {
+      return 'Kode OTP harus 4 digit angka.';
     }
 
     return null;
@@ -120,7 +127,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _infoMessage = null;
       _fieldErrors = {};
     });
@@ -148,19 +154,20 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message, title: 'Gagal Mengirim Kode OTP');
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Kode OTP belum dapat dikirim. Silakan coba lagi.';
-      });
+      _tampilkanError(
+        'Kode OTP belum dapat dikirim. Silakan coba lagi.',
+        title: 'Gagal Mengirim Kode OTP',
+      );
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -179,7 +186,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _fieldErrors = {};
     });
 
@@ -207,19 +213,20 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message, title: 'Gagal Memperbarui Email');
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Email belum berhasil diperbarui. Silakan coba lagi.';
-      });
+      _tampilkanError(
+        'Email belum berhasil diperbarui. Silakan coba lagi.',
+        title: 'Gagal Memperbarui Email',
+      );
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -231,7 +238,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
     if (_step == _GantiEmailStep.verifyCode) {
       setState(() {
         _step = _GantiEmailStep.requestCode;
-        _error = null;
         _infoMessage = null;
         _fieldErrors = {};
         _cooldown = 0;
@@ -316,13 +322,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
                   ],
                 ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: AppSpacing.lg),
-                _PesanError(
-                  message: _error!,
-                  onDismiss: () => setState(() => _error = null),
-                ),
-              ],
               if (_infoMessage != null) ...[
                 const SizedBox(height: AppSpacing.lg),
                 Container(
@@ -345,7 +344,7 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
               if (!verifikasi) ...[
                 Text(
                   'Masukkan email baru yang aktif. Kami akan mengirim kode '
-                  'verifikasi 6 digit ke email tersebut.',
+                  'verifikasi 4 digit ke email tersebut.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -372,7 +371,7 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
                 ),
               ] else ...[
                 Text(
-                  'Masukkan kode 6 digit yang dikirim ke $_emailBaru. '
+                  'Masukkan kode 4 digit yang dikirim ke $_emailBaru. '
                   'Kode berlaku selama 5 menit.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
@@ -380,7 +379,7 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
                 AppTextField(
                   key: const Key('ganti-email-kode'),
                   label: 'Kode Verifikasi',
-                  hint: '6 digit angka',
+                  hint: '4 digit angka',
                   keyboardType: TextInputType.number,
                   textInputAction: TextInputAction.done,
                   controller: _codeController,
@@ -388,7 +387,7 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
                   serverError: _fieldErrors['code'],
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
+                    LengthLimitingTextInputFormatter(4),
                   ],
                   autofillHints: const [AutofillHints.oneTimeCode],
                   onChanged: (_) => _clearError('code'),
@@ -420,46 +419,6 @@ class _GantiEmailPageState extends ConsumerState<GantiEmailPage> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _PesanError extends StatelessWidget {
-  const _PesanError({required this.message, required this.onDismiss});
-
-  final String message;
-  final VoidCallback onDismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: AppColors.redSoft,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.red.withOpacity(0.25)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.error_outline_rounded, color: AppColors.red),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.ink,
-                  ),
-            ),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            onPressed: onDismiss,
-            icon: const Icon(Icons.close_rounded, size: 18),
-            tooltip: 'Tutup',
-          ),
-        ],
       ),
     );
   }

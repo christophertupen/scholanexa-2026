@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme/app_colors.dart';
 import 'akun/akun_page.dart';
@@ -6,17 +7,19 @@ import 'belajar/belajar_page.dart';
 import 'beranda/beranda_page.dart';
 import 'jadwal/jadwal_page.dart';
 import 'nilai/nilai_page.dart';
+import 'state/tagihan_providers.dart';
 import 'widgets/siswa_bottom_nav.dart';
 
 /// Shell utama siswa dengan lima tab sesuai mockup.
-class SiswaHomePage extends StatefulWidget {
+class SiswaHomePage extends ConsumerStatefulWidget {
   const SiswaHomePage({super.key});
 
   @override
-  State<SiswaHomePage> createState() => _SiswaHomePageState();
+  ConsumerState<SiswaHomePage> createState() => _SiswaHomePageState();
 }
 
-class _SiswaHomePageState extends State<SiswaHomePage> {
+class _SiswaHomePageState extends ConsumerState<SiswaHomePage>
+    with WidgetsBindingObserver {
   int _currentIndex = 0;
 
   /// Tab dibangun saat pertama kali dibuka agar tab tersembunyi tidak memicu
@@ -31,9 +34,36 @@ class _SiswaHomePageState extends State<SiswaHomePage> {
     const AkunSiswaPage(),
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(tagihanSiswaProvider);
+    }
+  }
+
   void _pilihTab(int index) {
     if (index == _currentIndex) {
+      if (index == 0) {
+        ref.invalidate(tagihanSiswaProvider);
+      }
+
       return;
+    }
+
+    if (index == 0) {
+      ref.invalidate(tagihanSiswaProvider);
     }
 
     setState(() {

@@ -3,6 +3,7 @@ services:
     build:
       context: ./php
     container_name: ${COMPOSE_PROJECT_NAME}_php
+    restart: unless-stopped
     # Teruskan variabel PROJECT_NAME ke dalam kontainer
     environment:
       - PROJECT_NAME=${PROJECT_NAME}
@@ -18,12 +19,14 @@ services:
       args:
         INSTALL_DEV: "true"
     container_name: ${COMPOSE_PROJECT_NAME}_fastapi
+    restart: unless-stopped
     environment:
       - DATABASE_URL=postgresql+asyncpg://${PROJECT_NAME}:p455w0rd@db:5432/${PROJECT_NAME}
       - JWT_SECRET=${JWT_SECRET:-scholanexa-dev-secret-change-me}
       - JWT_ALGORITHM=HS256
       - JWT_EXPIRE_MINUTES=120
       - OTP_SECRET=${OTP_SECRET:-}
+      - GOOGLE_CLIENT_IDS=${GOOGLE_CLIENT_IDS:-}
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
       - SMTP_USER=
@@ -31,6 +34,10 @@ services:
       - SMTP_STARTTLS=false
       - MAIL_FROM_ADDRESS=no-reply@scholanexa.test
       - MAIL_FROM_NAME=ScholaNexa
+      - MIDTRANS_SERVER_KEY=${MIDTRANS_SERVER_KEY:-}
+      - MIDTRANS_CLIENT_KEY=${MIDTRANS_CLIENT_KEY:-}
+      - MIDTRANS_IS_PRODUCTION=${MIDTRANS_IS_PRODUCTION:-false}
+      - MIDTRANS_FINISH_REDIRECT_URL=${MIDTRANS_FINISH_REDIRECT_URL:-https://scholanexa.test/pembayaran/selesai}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/docs')"]
       interval: 10s
@@ -39,7 +46,18 @@ services:
       start_period: 15s
     volumes:
       - ./fastapi:/app
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    # Cek bind mount sebelum uvicorn: Docker Desktop WSL2 kadang me-mount
+    # direktori kosong saat cold start sebelum proxy WSL siap. Dengan restart
+    # policy, container akan dijalankan ulang dan mount ter-resolve dengan benar.
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -f /app/app/main.py ]; then
+          echo "Bind mount /app kosong (proxy WSL Docker Desktop belum siap); keluar agar container di-restart."
+          exit 1
+        fi
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     depends_on:
       db:
         condition: service_healthy
@@ -58,6 +76,7 @@ services:
     build:
       context: ./nginx
     container_name: ${COMPOSE_PROJECT_NAME}_nginx
+    restart: unless-stopped
     ports:
       - "443:443"
       - "80:80"

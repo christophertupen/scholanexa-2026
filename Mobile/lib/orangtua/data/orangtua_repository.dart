@@ -7,6 +7,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/network/api_pagination.dart';
 import '../../core/network/gql_client.dart';
 import '../models/orangtua_models.dart';
+import '../../shared/models/tagihan_item.dart';
 
 /// Kontrak data Orang Tua agar halaman mudah diuji.
 abstract interface class OrtuRepository {
@@ -17,6 +18,12 @@ abstract interface class OrtuRepository {
   Future<List<NilaiSemesterItem>> nilai(int siswaId);
 
   Future<List<AbsensiItem>> absensi(int siswaId);
+
+  Future<List<TagihanItem>> tagihan();
+
+  Future<KonfigurasiPembayaran> konfigurasiPembayaran();
+
+  Future<HasilCheckout> checkout(List<int> tagihanIds);
 }
 
 /// Implementasi GraphQL untuk profil/jadwal dan REST untuk nilai.
@@ -109,5 +116,33 @@ query JadwalAnak($siswaId: Int!, $hari: String) {
     );
 
     return rows.map(AbsensiItem.fromJson).toList(growable: false);
+  }
+
+  @override
+  Future<List<TagihanItem>> tagihan() async {
+    final rows = await muatSemuaHalaman(
+      _api,
+      '/api/tagihan',
+      batasHalaman: 50,
+    );
+
+    return rows.map(TagihanItem.fromJson).toList(growable: false);
+  }
+
+  @override
+  Future<KonfigurasiPembayaran> konfigurasiPembayaran() async {
+    final body = await _api.getJson('/api/pembayaran/config');
+
+    return KonfigurasiPembayaran.fromJson(body);
+  }
+
+  @override
+  Future<HasilCheckout> checkout(List<int> tagihanIds) async {
+    final body = await _api.postJson(
+      '/api/pembayaran/checkout',
+      data: {'tagihan_ids': tagihanIds},
+    );
+
+    return HasilCheckout.fromJson(body);
   }
 }

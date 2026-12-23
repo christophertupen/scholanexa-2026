@@ -24,6 +24,8 @@ abstract interface class AuthRepository {
     required String password,
     required String passwordConfirmation,
     required String nis,
+    required String nomorTelepon,
+    String? alamat,
   });
 
   Future<AuthSession> verifyOtp({
@@ -133,6 +135,8 @@ class ApiAuthRepository implements AuthRepository {
     required String password,
     required String passwordConfirmation,
     required String nis,
+    required String nomorTelepon,
+    String? alamat,
   }) async {
     if (role != UserRole.siswa && role != UserRole.orangTua) {
       throw ArgumentError.value(
@@ -151,6 +155,8 @@ class ApiAuthRepository implements AuthRepository {
         'password': password,
         'password_confirmation': passwordConfirmation,
         'nis': nis.trim(),
+        'nomor_telepon': nomorTelepon.trim(),
+        if (alamat != null && alamat.trim().isNotEmpty) 'alamat': alamat.trim(),
       },
     );
 

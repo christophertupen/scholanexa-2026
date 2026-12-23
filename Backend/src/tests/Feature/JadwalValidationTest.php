@@ -37,7 +37,7 @@ test('jadwal bentrok kelas ditolak saat create', function (): void {
 
     $kelas10A = Kelas::where('nama_kelas', '10-A')->firstOrFail();
     $guruLain = Guru::where('nip', '199003032015011003')->firstOrFail();
-    $mapel = MataPelajaran::where('kode_mapel', 'IPA-01')->firstOrFail();
+    $mapel = MataPelajaran::where('kode_mapel', 'PAI-01')->firstOrFail();
 
     $jumlahAwal = Jadwal::count();
 
@@ -87,7 +87,7 @@ test('jadwal berurutan diperbolehkan dan tumpang tindih sebagian ditolak', funct
 
     $kelas10A = Kelas::where('nama_kelas', '10-A')->firstOrFail();
     $guru = Guru::where('nip', '199003032015011003')->firstOrFail();
-    $mapel = MataPelajaran::where('kode_mapel', 'IPA-01')->firstOrFail();
+    $mapel = MataPelajaran::where('kode_mapel', 'PAI-01')->firstOrFail();
 
     // Di 10-A hari senin ada 07:00-08:30 dan 08:30-10:00; berurutan mulai 10:00 harus lolos.
     Livewire::test(CreateJadwal::class)
@@ -148,4 +148,69 @@ test('edit jadwal mengabaikan diri sendiri dan menolak jam selesai <= jam mulai'
         ->set('data.jam_selesai', '09:00')
         ->call('create')
         ->assertNotified('Jam selesai harus lebih besar dari jam mulai.');
+});
+
+test('guru mengisi jadwal cukup memilih mapel, kode mapel terisi, dan kelas', function (): void {
+    $this->seed(DatabaseSeeder::class);
+
+    $userGuru = User::where('email', 'guru1@scholanexa.test')->firstOrFail();
+    $guru = Guru::where('user_id', $userGuru->id)->firstOrFail();
+
+    $this->actingAs($userGuru);
+
+    $kelas = Kelas::where('nama_kelas', '10-A')->firstOrFail();
+    $mapel = MataPelajaran::where('kode_mapel', 'MAT-01')->firstOrFail();
+
+    Livewire::test(CreateJadwal::class)
+        ->assertFormFieldExists('kode_mapel')
+        ->assertFormFieldIsHidden('guru_id')
+        ->set('data.mata_pelajaran_id', $mapel->id)
+        ->assertSet('data.kode_mapel', 'MAT-01')
+        ->set('data.kelas_id', $kelas->id)
+        ->set('data.hari', 'sabtu')
+        ->set('data.jam_mulai', '07:00')
+        ->set('data.jam_selesai', '08:30')
+        ->set('data.ruang', 'R-101')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Jadwal::where('kelas_id', $kelas->id)
+        ->where('guru_id', $guru->id)
+        ->where('mata_pelajaran_id', $mapel->id)
+        ->where('hari', 'sabtu')
+        ->exists())->toBeTrue();
+});
+
+test('guru tidak bisa mengubah pemilik jadwal saat edit', function (): void {
+    $this->seed(DatabaseSeeder::class);
+
+    $userGuru = User::where('email', 'guru1@scholanexa.test')->firstOrFail();
+    $guru = Guru::where('user_id', $userGuru->id)->firstOrFail();
+    $jadwal = Jadwal::where('guru_id', $guru->id)->firstOrFail();
+    $guruLain = Guru::where('id', '!=', $guru->id)->firstOrFail();
+
+    $this->actingAs($userGuru);
+
+    Livewire::test(EditJadwal::class, ['record' => $jadwal->id])
+        ->assertFormFieldIsHidden('guru_id')
+        ->set('data.guru_id', $guruLain->id)
+        ->set('data.ruang', 'R-GURU')
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($jadwal->fresh()->guru_id)->toBe($guru->id)
+        ->and($jadwal->fresh()->ruang)->toBe('R-GURU');
+});
+
+test('akademik tetap memilih guru dan kode mapel terisi otomatis', function (): void {
+    $this->seed(DatabaseSeeder::class);
+
+    $this->actingAs(User::where('email', 'akademik@scholanexa.test')->firstOrFail());
+
+    $mapel = MataPelajaran::where('kode_mapel', 'SEJ-01')->firstOrFail();
+
+    Livewire::test(CreateJadwal::class)
+        ->assertFormFieldIsVisible('guru_id')
+        ->set('data.mata_pelajaran_id', $mapel->id)
+        ->assertSet('data.kode_mapel', 'SEJ-01');
 });

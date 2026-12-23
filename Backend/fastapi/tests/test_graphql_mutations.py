@@ -9,7 +9,7 @@ import asyncio
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from app.models import (
     NilaiSemester,
@@ -463,7 +463,7 @@ def test_beri_nilai_tugas_kepemilikan_dan_batas_nilai() -> None:
 
 def test_profil_siswa_tanpa_kelas_dan_normalisasi_hari() -> None:
     async def scenario() -> None:
-        async with gql_ctx() as (client, session_factory, engine):
+        async with gql_ctx() as (client, session_factory, _engine):
             data = await build_scenario(session_factory)
             user_id = await create_user(
                 session_factory,
@@ -471,14 +471,6 @@ def test_profil_siswa_tanpa_kelas_dan_normalisasi_hari() -> None:
                 email="siswa.tanpa.kelas@test",
                 role="siswa",
             )
-
-            # Model produksi menandai kelas_id NOT NULL. Untuk menguji jalur
-            # defensif resolver, longgarkan constraint hanya di DB test lalu
-            # kembalikan setelah baris uji dihapus.
-            async with engine.begin() as conn:
-                await conn.execute(
-                    text("ALTER TABLE siswa ALTER COLUMN kelas_id DROP NOT NULL")
-                )
 
             siswa_id = None
 
@@ -510,11 +502,6 @@ def test_profil_siswa_tanpa_kelas_dan_normalisasi_hari() -> None:
                             delete(Siswa).where(Siswa.id == siswa_id)
                         )
                         await session.commit()
-
-                async with engine.begin() as conn:
-                    await conn.execute(
-                        text("ALTER TABLE siswa ALTER COLUMN kelas_id SET NOT NULL")
-                    )
 
             token_siswa = await issue_session_token(
                 session_factory, data.siswa_a_user

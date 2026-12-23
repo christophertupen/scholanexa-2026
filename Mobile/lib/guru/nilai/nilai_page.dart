@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/status_badge.dart';
 import '../models/guru_models.dart';
 import '../state/guru_providers.dart';
@@ -127,12 +128,17 @@ class _NilaiGuruPageState extends ConsumerState<NilaiGuruPage> {
   }
 
   void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Nilai Gagal Disimpan', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(teks),
-          backgroundColor: sukses ? AppColors.green : null,
+          backgroundColor: AppColors.green,
         ),
       );
   }

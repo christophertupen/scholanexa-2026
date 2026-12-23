@@ -4,6 +4,7 @@ use App\Models\BiayaSekolah;
 use App\Models\Siswa;
 use App\Models\Tagihan;
 use App\Models\TahunAjaran;
+use App\Models\User;
 use App\Services\TagihanService;
 use Database\Seeders\BiayaSekolahSeeder;
 use Database\Seeders\KelasSeeder;
@@ -12,6 +13,7 @@ use Database\Seeders\SiswaSeeder;
 use Database\Seeders\TahunAjaranSeeder;
 use Database\Seeders\UserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -54,6 +56,49 @@ test('service tidak membuat tagihan ganda untuk kombinasi yang sama', function (
     expect(Tagihan::where([
         'siswa_id' => $this->siswa->id,
         'jenis' => 'spp',
+        'periode' => '2026-11',
+    ])->count())->toBe(1);
+});
+
+test('service menolak periode yang melebihi format YYYY-MM', function (): void {
+    $service = app(TagihanService::class);
+
+    expect(fn () => $service->generate($this->siswa, 'buku', '2024/2026', $this->tahunAjaran))
+        ->toThrow(InvalidArgumentException::class);
+});
+
+test('form admin tagihan menolak periode tidak valid dan menerima YYYY-MM', function (): void {
+    $this->seed(\Database\Seeders\DatabaseSeeder::class);
+
+    $this->actingAs(User::where('email', 'admin@admin.com')->firstOrFail());
+
+    $siswa = Siswa::with('kelas')->firstOrFail();
+    $jumlahAwal = Tagihan::count();
+
+    Livewire::test(\App\Filament\Admin\Resources\TagihanResource\Pages\CreateTagihan::class)
+        ->assertSet('data.status', 'belum')
+        ->set('data.siswa_id', $siswa->id)
+        ->set('data.jenis', 'buku')
+        ->set('data.periode', '2024/2026')
+        ->set('data.nominal', 100000)
+        ->set('data.jatuh_tempo', now()->addDays(10)->toDateString())
+        ->call('create')
+        ->assertHasFormErrors(['periode']);
+
+    expect(Tagihan::count())->toBe($jumlahAwal);
+
+    Livewire::test(\App\Filament\Admin\Resources\TagihanResource\Pages\CreateTagihan::class)
+        ->set('data.siswa_id', $siswa->id)
+        ->set('data.jenis', 'buku')
+        ->set('data.periode', '2026-11')
+        ->set('data.nominal', 100000)
+        ->set('data.jatuh_tempo', now()->addDays(10)->toDateString())
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Tagihan::where([
+        'siswa_id' => $siswa->id,
+        'jenis' => 'buku',
         'periode' => '2026-11',
     ])->count())->toBe(1);
 });

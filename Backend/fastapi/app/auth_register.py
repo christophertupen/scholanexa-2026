@@ -16,6 +16,7 @@ from .activity import USER_MODEL, log_activity
 from .config import settings
 from .database import get_db
 from .errors import ApiError, validation_error
+from .google_auth import GoogleIdentity, verify_google_id_token
 from .models import (
     ApiSession,
     EmailOtp,
@@ -31,7 +32,10 @@ from .ratelimit import limiter
 from .schemas import (
     ChangeEmailRequestIn,
     ChangeEmailVerifyIn,
+    ForgotPasswordIn,
+    GoogleLoginIn,
     RegisterIn,
+    ResetPasswordIn,
     ResendOtpIn,
     VerifyOtpIn,
 )
@@ -45,13 +49,15 @@ auth_register_router = APIRouter(prefix="/auth", tags=["auth"])
 
 OTP_PURPOSE = "registrasi"
 OTP_PURPOSE_GANTI_EMAIL = "ganti_email"
+OTP_PURPOSE_RESET = "reset_password"
 OTP_TTL_SECONDS = 300
 OTP_MAX_ATTEMPTS = 3
 OTP_RESEND_SECONDS = 60
+OTP_CODE_LENGTH = 4
 
 PUBLIC_ROLES = {"siswa", "orang_tua"}
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-CODE_PATTERN = re.compile(r"^\d{6}$")
+CODE_PATTERN = re.compile(rf"^\d{{{OTP_CODE_LENGTH}}}$")
 
 
 def _normalize_email(value: str) -> str:
@@ -70,7 +76,7 @@ def _otp_matches(user_id: int, purpose: str, code: str, stored: str) -> bool:
 
 
 def _generate_code() -> str:
-    return f"{secrets.randbelow(1_000_000):06d}"
+    return f"{secrets.randbelow(10 ** OTP_CODE_LENGTH):0{OTP_CODE_LENGTH}d}"
 
 
 async def send_otp_email(
@@ -240,6 +246,8 @@ async def register(payload: RegisterIn, db: DbSession, request: Request) -> dict
     email = _normalize_email(payload.email)
     name = payload.name.strip()
     nis = payload.nis.strip()
+    alamat = (payload.alamat or "").strip()
+    nomor_telepon = (payload.nomor_telepon or "").strip()
 
     if role not in PUBLIC_ROLES:
         raise validation_error(
@@ -260,17 +268,23 @@ async def register(payload: RegisterIn, db: DbSession, request: Request) -> dict
     if not name:
         raise validation_error("name", "Nama wajib diisi.")
 
+    if role == "siswa" and not alamat:
+        raise validation_error("alamat", "Alamat wajib diisi.")
+
+    if not nomor_telepon:
+        raise validation_error("nomor_telepon", "Nomor telepon wajib diisi.")
+
     siswa = await db.scalar(select(Siswa).where(Siswa.nis == nis))
 
-    if siswa is None:
-        raise validation_error("nis", "NIS tidak terdaftar.")
+    if role == "orang_tua" and siswa is None:
+        raise validation_error("nis", "NIS anak belum terdaftar.")
 
     existing = await db.scalar(
         select(User).where(func.lower(User.email) == email)
     )
     owner = None
 
-    if siswa.user_id is not None:
+    if siswa is not None and siswa.user_id is not None:
         owner = await db.get(User, siswa.user_id)
 
     if existing is not None and (
@@ -299,7 +313,8 @@ async def register(payload: RegisterIn, db: DbSession, request: Request) -> dict
     for stale in to_cleanup.values():
         await _cleanup_unfinished(db, stale)
 
-    await db.refresh(siswa)
+    if siswa is not None:
+        await db.refresh(siswa)
 
     now = now_local()
     user = User(
@@ -317,12 +332,32 @@ async def register(payload: RegisterIn, db: DbSession, request: Request) -> dict
     await _sync_spatie_role(db, user)
 
     if role == "siswa":
-        siswa.user_id = user.id
-        siswa.updated_at = now
+        if siswa is None:
+            # NIS diisi sendiri oleh siswa; kelas diisi admin kemudian.
+            siswa = Siswa(
+                user_id=user.id,
+                kelas_id=None,
+                nis=nis,
+                nama=name,
+                alamat=alamat,
+                nomor_telepon=nomor_telepon,
+                status="aktif",
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(siswa)
+        else:
+            siswa.user_id = user.id
+            siswa.nama = name
+            siswa.alamat = alamat
+            siswa.nomor_telepon = nomor_telepon
+            siswa.updated_at = now
     else:
+        assert siswa is not None
         orang_tua = OrangTua(
             user_id=user.id,
             nama=name,
+            nomor_telepon=nomor_telepon,
             created_at=now,
             updated_at=now,
         )
@@ -383,7 +418,7 @@ async def verify_otp(
     code = payload.code.strip()
 
     if not CODE_PATTERN.match(code):
-        raise validation_error("code", "Kode OTP harus 6 digit angka.")
+        raise validation_error("code", "Kode OTP harus 4 digit angka.")
 
     user = await db.scalar(select(User).where(func.lower(User.email) == email))
 
@@ -589,7 +624,7 @@ async def change_email_verify(
     code = payload.code.strip()
 
     if not CODE_PATTERN.match(code):
-        raise validation_error("code", "Kode OTP harus 6 digit angka.")
+        raise validation_error("code", "Kode OTP harus 4 digit angka.")
 
     otp = await _latest_otp(db, user.id, OTP_PURPOSE_GANTI_EMAIL)
     now = now_local()
@@ -651,3 +686,321 @@ async def change_email_verify(
         "email": email,
         "user": serialize_user(user),
     }
+
+
+# ---------------------------------------------------------------------------
+# Lupa & reset kata sandi dengan OTP
+# ---------------------------------------------------------------------------
+
+
+def _validate_new_password(password: str, confirmation: str) -> None:
+    if len(password) < 8:
+        raise validation_error("password", "Password minimal 8 karakter.")
+
+    if password != confirmation:
+        raise validation_error(
+            "password_confirmation", "Konfirmasi password tidak cocok."
+        )
+
+
+async def _revoke_sessions(db: AsyncSession, user_id: int, at) -> None:
+    """Cabut seluruh sesi aktif setelah kata sandi diubah."""
+    await db.execute(
+        update(ApiSession)
+        .where(ApiSession.user_id == user_id, ApiSession.revoked_at.is_(None))
+        .values(revoked_at=at)
+    )
+
+
+@auth_register_router.post("/forgot-password")
+async def forgot_password(
+    payload: ForgotPasswordIn, db: DbSession, request: Request
+) -> dict:
+    limiter.check(request, "forgot_password", 5)
+
+    email = _normalize_email(payload.email)
+    generic = {
+        "message": (
+            "Jika email terdaftar, kode pengaturan ulang kata sandi "
+            "telah dikirim."
+        )
+    }
+
+    if not EMAIL_PATTERN.match(email):
+        raise validation_error("email", "Format email tidak valid.")
+
+    user = await db.scalar(select(User).where(func.lower(User.email) == email))
+
+    # Respons selalu sama agar keberadaan akun tidak bisa ditebak.
+    if user is None or not user.is_active or user.email_verified_at is None:
+        return generic
+
+    now = now_local()
+    otp = await _latest_otp(db, user.id, OTP_PURPOSE_RESET)
+
+    if otp is not None and otp.last_sent_at is not None:
+        elapsed = (now - otp.last_sent_at).total_seconds()
+
+        if elapsed < OTP_RESEND_SECONDS:
+            return generic
+
+    _, code = await _store_otp(db, user, OTP_PURPOSE_RESET)
+    await db.commit()
+
+    try:
+        await send_otp_email(
+            email, user.name, code, konteks="pengaturan ulang kata sandi"
+        )
+    except Exception:  # noqa: BLE001 - respons tetap generik
+        pass
+
+    await log_activity(
+        db,
+        aksi="permintaan_reset_sandi",
+        deskripsi=f"Permintaan reset kata sandi untuk {email}.",
+        user_id=user.id,
+        role=user.role,
+        request=request,
+        subject_type=USER_MODEL,
+        subject_id=user.id,
+    )
+
+    return generic
+
+
+@auth_register_router.post("/reset-password")
+async def reset_password(
+    payload: ResetPasswordIn, db: DbSession, request: Request
+) -> dict:
+    limiter.check(request, "reset_password", 10)
+
+    email = _normalize_email(payload.email)
+    code = payload.code.strip()
+    invalid_code = "Kode reset tidak valid atau sudah kedaluwarsa."
+
+    if not EMAIL_PATTERN.match(email):
+        raise validation_error("email", "Format email tidak valid.")
+
+    if not CODE_PATTERN.match(code):
+        raise validation_error("code", "Kode OTP harus 4 digit angka.")
+
+    _validate_new_password(payload.password, payload.password_confirmation)
+
+    user = await db.scalar(select(User).where(func.lower(User.email) == email))
+
+    if user is None or not user.is_active or user.email_verified_at is None:
+        raise validation_error("code", invalid_code)
+
+    otp = await _latest_otp(db, user.id, OTP_PURPOSE_RESET)
+    now = now_local()
+
+    if otp is None or otp.expires_at <= now:
+        raise validation_error("code", invalid_code)
+
+    if otp.attempts >= OTP_MAX_ATTEMPTS:
+        raise ApiError(
+            429,
+            "Terlalu banyak percobaan. Silakan minta kode OTP baru.",
+        )
+
+    if not _otp_matches(user.id, OTP_PURPOSE_RESET, code, otp.code_hash):
+        otp.attempts += 1
+        otp.updated_at = now
+        await db.commit()
+        raise validation_error("code", "Kode OTP salah.")
+
+    otp.consumed_at = now
+    otp.updated_at = now
+    user.password = password_hasher.hash(payload.password)
+    user.updated_at = now
+    await _revoke_sessions(db, user.id, now)
+    await db.commit()
+
+    await log_activity(
+        db,
+        aksi="reset_sandi",
+        deskripsi=f"Kata sandi akun {email} berhasil diatur ulang.",
+        user_id=user.id,
+        role=user.role,
+        request=request,
+        subject_type=USER_MODEL,
+        subject_id=user.id,
+    )
+
+    return {
+        "message": (
+            "Kata sandi berhasil diperbarui. "
+            "Silakan masuk dengan kata sandi baru."
+        ),
+        "email": user.email,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Login dengan Google
+# ---------------------------------------------------------------------------
+
+
+@auth_register_router.get("/google/config")
+async def google_config() -> dict:
+    """Konfigurasi publik Google Sign-In untuk aplikasi mobile.
+
+    Client ID memang bukan rahasia; endpoint ini memungkinkan aplikasi memakai
+    Web Client ID yang sama dengan backend tanpa perlu build ulang dengan
+    `--dart-define=GOOGLE_SERVER_CLIENT_ID=...`.
+    """
+    client_ids = settings.google_client_id_list
+
+    return {
+        "enabled": bool(client_ids),
+        "server_client_id": client_ids[0] if client_ids else None,
+    }
+
+
+async def _create_google_user(
+    db: AsyncSession, payload: GoogleLoginIn, identity: GoogleIdentity
+) -> User:
+    """Buat akun siswa/orang tua baru dari identitas Google + NIS."""
+    role = (payload.role or "").strip()
+    nis = (payload.nis or "").strip()
+
+    if role not in PUBLIC_ROLES:
+        raise validation_error(
+            "role",
+            "Pilih role siswa atau orang_tua untuk akun Google baru.",
+        )
+
+    if not nis:
+        raise validation_error("nis", "NIS wajib diisi untuk akun Google baru.")
+
+    siswa = await db.scalar(select(Siswa).where(Siswa.nis == nis))
+
+    if role == "orang_tua" and siswa is None:
+        raise validation_error("nis", "NIS anak belum terdaftar.")
+
+    if role == "siswa" and siswa is not None and siswa.user_id is not None:
+        owner = await db.get(User, siswa.user_id)
+
+        if owner is not None and (
+            owner.email_verified_at is not None or owner.is_active
+        ):
+            raise validation_error("nis", "NIS sudah memiliki akun terverifikasi.")
+
+        if owner is not None:
+            # Bersihkan pendaftaran OTP yang belum selesai agar NIS bisa dipakai.
+            await _cleanup_unfinished(db, owner)
+            await db.refresh(siswa)
+
+    now = now_local()
+    name = identity.name or identity.email.split("@")[0]
+    user = User(
+        name=name,
+        email=identity.email,
+        password=password_hasher.hash(secrets.token_urlsafe(32)),
+        role=role,
+        is_active=True,
+        email_verified_at=now,
+        avatar_url=identity.avatar_url,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(user)
+    await db.flush()
+
+    await _sync_spatie_role(db, user)
+
+    if role == "siswa":
+        if siswa is None:
+            # NIS diisi sendiri oleh siswa; kelas diisi admin kemudian.
+            siswa = Siswa(
+                user_id=user.id,
+                kelas_id=None,
+                nis=nis,
+                nama=name,
+                status="aktif",
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(siswa)
+        else:
+            siswa.user_id = user.id
+            siswa.nama = name
+            siswa.updated_at = now
+    else:
+        assert siswa is not None
+        orang_tua = OrangTua(
+            user_id=user.id,
+            nama=name,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(orang_tua)
+        await db.flush()
+        db.add(
+            SiswaOrangTua(
+                siswa_id=siswa.id,
+                orang_tua_id=orang_tua.id,
+                status="active",
+                linked_via="google",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+    return user
+
+
+@auth_register_router.post("/google")
+async def google_login(
+    payload: GoogleLoginIn, db: DbSession, request: Request
+) -> dict:
+    limiter.check(request, "google", 10)
+
+    identity = await verify_google_id_token(payload.id_token)
+    now = now_local()
+
+    user = await db.scalar(
+        select(User).where(func.lower(User.email) == identity.email)
+    )
+
+    if user is None:
+        user = await _create_google_user(db, payload, identity)
+    else:
+        if user.role not in PUBLIC_ROLES:
+            raise ApiError(
+                403,
+                "Login Google hanya tersedia untuk akun siswa dan orang tua.",
+            )
+
+        if not user.is_active:
+            if user.email_verified_at is None:
+                # Pendaftaran OTP yang belum selesai; email Google sudah terbukti.
+                user.email_verified_at = now
+                user.is_active = True
+            else:
+                raise ApiError(
+                    403, "Akun Anda dinonaktifkan. Hubungi pihak sekolah."
+                )
+
+        if identity.avatar_url and not user.avatar_url:
+            user.avatar_url = identity.avatar_url
+
+    user.last_login_at = now
+    user.updated_at = now
+    await db.commit()
+
+    response = await build_login_response(db, user, request)
+
+    await log_activity(
+        db,
+        aksi="login_google",
+        deskripsi=f"Login Google berhasil: {user.email}",
+        user_id=user.id,
+        role=user.role,
+        request=request,
+        subject_type=USER_MODEL,
+        subject_id=user.id,
+        properties={"email": user.email, "role": user.role},
+    )
+
+    return response

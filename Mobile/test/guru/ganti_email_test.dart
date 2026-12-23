@@ -81,14 +81,14 @@ void main() {
 
       await tester.enterText(
         find.byKey(const Key('ganti-email-kode')),
-        '123456',
+        '1234',
       );
       await tester.tap(find.byKey(const Key('ganti-email-simpan')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(repository.emailChangeVerifyCalls, 1);
-      expect(repository.lastEmailChangeCode, '123456');
+      expect(repository.lastEmailChangeCode, '1234');
       expect(controller.state.user?.email, 'guru.baru@scholanexa.test');
       expect(find.byKey(const Key('buka-ganti-email')), findsOneWidget);
     });

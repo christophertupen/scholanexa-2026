@@ -3,13 +3,14 @@ set -e
 
 echo "🚀 Starting Laravel container setup..."
 
-# Step 1: Create Laravel project if not already present
-if [ -z "$(find /var/www/html -mindepth 1 -not -path '/var/www/html/.gitkeep' -print -quit)" ]; then
-  echo "📦 Creating Laravel project (fila-starter)..."
-  composer create-project --prefer-dist raugadh/fila-starter:2.0 . --no-interaction
-else
-  echo "✅ Laravel project already exists. Skipping create-project."
+# Pastikan source Laravel dari bind mount sudah terlihat. Jangan membuat
+# project baru saat mount masih kosong (mis. cold start Docker Desktop WSL2
+# sebelum proxy WSL siap); keluar agar restart policy mencoba lagi.
+if [ ! -f /var/www/html/artisan ]; then
+  echo "❌ Sumber Laravel tidak ditemukan di /var/www/html (bind mount belum siap). Keluar agar container di-restart."
+  exit 1
 fi
+echo "✅ Laravel project already exists. Skipping create-project."
 
 # Step 2: If .env file doesn't exist, create and add necessary environment variables
 # Check if the .env file exists

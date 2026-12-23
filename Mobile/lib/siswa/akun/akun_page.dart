@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/pages/change_email_page.dart';
 import '../../auth/state/providers.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
@@ -9,10 +10,11 @@ import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
 import '../absensi/absensi_page.dart';
+import '../belajar/bank_soal_page.dart';
+import 'bantuan_page.dart';
+import 'pengaturan_page.dart';
 
-/// Tab akun versi awal: identitas siswa, pintasan, dan keluar.
-///
-/// Menu lain akan dilengkapi pada tahap berikutnya.
+/// Tab akun siswa: identitas, pintasan, dan keluar.
 class AkunSiswaPage extends ConsumerWidget {
   const AkunSiswaPage({super.key});
 
@@ -47,7 +49,13 @@ class AkunSiswaPage extends ConsumerWidget {
                 ),
               ),
               IconButton(
-                onPressed: () => _comingSoon(context, 'Pengaturan akun'),
+                key: const Key('siswa-pengaturan'),
+                tooltip: 'Pengaturan akun',
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const PengaturanSiswaPage(),
+                  ),
+                ),
                 style: IconButton.styleFrom(
                   backgroundColor: AppColors.surface,
                   side: const BorderSide(color: AppColors.border),
@@ -94,7 +102,11 @@ class AkunSiswaPage extends ConsumerWidget {
                   color: AppColors.coral,
                   colorSoft: AppColors.coralSoft,
                   label: 'Ganti Email',
-                  onTap: () => _comingSoon(context, 'Ganti email'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GantiEmailPage(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1),
                 _AkunRow(
@@ -114,7 +126,11 @@ class AkunSiswaPage extends ConsumerWidget {
                   color: AppColors.blue,
                   colorSoft: AppColors.blueSoft,
                   label: 'Bank Soal',
-                  onTap: () => _comingSoon(context, 'Bank Soal'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const BankSoalSiswaPage(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1),
                 _AkunRow(
@@ -122,7 +138,11 @@ class AkunSiswaPage extends ConsumerWidget {
                   color: AppColors.amber,
                   colorSoft: AppColors.amberSoft,
                   label: 'Bantuan',
-                  onTap: () => _comingSoon(context, 'Bantuan'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const BantuanSiswaPage(),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -146,16 +166,6 @@ class AkunSiswaPage extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  void _comingSoon(BuildContext context, String fitur) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$fitur akan tersedia pada tahap berikutnya.'),
-        ),
-      );
   }
 }
 

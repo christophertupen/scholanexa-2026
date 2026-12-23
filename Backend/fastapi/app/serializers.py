@@ -107,7 +107,7 @@ def serialize_siswa(row: Siswa, with_kelas: bool = False) -> dict:
     }
 
     if with_kelas:
-        data["kelas"] = serialize_kelas(row.kelas)
+        data["kelas"] = serialize_kelas(row.kelas) if row.kelas is not None else None
 
     return data
 
@@ -324,13 +324,21 @@ def serialize_bank_soal(row: BankSoal) -> dict:
 def serialize_transaksi(
     row: TransaksiPembayaran, with_orang_tua: bool = False, with_tagihan: bool = False
 ) -> dict:
+    mentah = row.midtrans_response if isinstance(row.midtrans_response, dict) else {}
+    tagihan_ids = mentah.get("tagihan_ids")
+
+    if not isinstance(tagihan_ids, list) or not tagihan_ids:
+        tagihan_ids = [row.tagihan_id]
+
     data = {
         "id": row.id,
         "tagihan_id": row.tagihan_id,
+        "tagihan_ids": [int(item) for item in tagihan_ids],
         "orang_tua_id": row.orang_tua_id,
         "order_id": row.order_id,
         "midtrans_transaction_id": row.midtrans_transaction_id,
         "snap_token": row.snap_token,
+        "snap_redirect_url": mentah.get("redirect_url"),
         "gross_amount": row.gross_amount,
         "payment_type": row.payment_type,
         "transaction_status": row.transaction_status,

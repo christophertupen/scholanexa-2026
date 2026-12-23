@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/state/providers.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_error_dialog.dart';
 
 /// Tombol unduh/buka lampiran dengan indikator loading dan pesan hasil.
 class UnduhLampiranButton extends ConsumerStatefulWidget {
@@ -61,12 +62,17 @@ class _UnduhLampiranButtonState extends ConsumerState<UnduhLampiranButton> {
   }
 
   void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Unduhan Gagal', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(teks),
-          backgroundColor: sukses ? AppColors.green : null,
+          backgroundColor: AppColors.green,
         ),
       );
   }

@@ -9,9 +9,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../state/providers.dart';
-import '../widgets/auth_error_banner.dart';
 import '../widgets/auth_scaffold.dart';
 
 enum _ResetStep { requestCode, newPassword }
@@ -36,7 +36,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
   bool _loading = false;
   int _cooldown = 0;
   Timer? _timer;
-  String? _error;
   String? _infoMessage;
   Map<String, String> _fieldErrors = {};
 
@@ -78,14 +77,21 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
     });
   }
 
+  void _tampilkanError(String message, {String title = 'Terjadi Kesalahan'}) {
+    if (!mounted) {
+      return;
+    }
+
+    showAppErrorDialog(context, title: title, message: message);
+  }
+
   void _clearError(String field) {
-    if (!_fieldErrors.containsKey(field) && _error == null) {
+    if (!_fieldErrors.containsKey(field)) {
       return;
     }
 
     setState(() {
       _fieldErrors = Map.of(_fieldErrors)..remove(field);
-      _error = null;
     });
   }
 
@@ -96,7 +102,10 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
         return;
       }
     } else if (Validators.email(_emailController.text) != null) {
-      setState(() => _error = 'Masukkan email yang valid terlebih dahulu.');
+      _tampilkanError(
+        'Masukkan email yang valid terlebih dahulu.',
+        title: 'Email Tidak Valid',
+      );
       return;
     }
 
@@ -104,7 +113,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _infoMessage = null;
       _fieldErrors = {};
     });
@@ -129,19 +137,20 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message, title: 'Gagal Mengirim Kode');
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Gagal mengirim kode reset. Silakan coba lagi.';
-      });
+      _tampilkanError(
+        'Gagal mengirim kode reset. Silakan coba lagi.',
+        title: 'Gagal Mengirim Kode',
+      );
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -160,7 +169,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _infoMessage = null;
       _fieldErrors = {};
     });
@@ -189,19 +197,20 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message, title: 'Gagal Menyimpan Kata Sandi');
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Gagal menyimpan kata sandi baru. Silakan coba lagi.';
-      });
+      _tampilkanError(
+        'Gagal menyimpan kata sandi baru. Silakan coba lagi.',
+        title: 'Gagal Menyimpan Kata Sandi',
+      );
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -216,8 +225,8 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
       return 'Kode verifikasi wajib diisi.';
     }
 
-    if (trimmed.length < 4) {
-      return 'Kode verifikasi tidak valid.';
+    if (!RegExp(r'^\d{4}$').hasMatch(trimmed)) {
+      return 'Kode verifikasi harus 4 digit angka.';
     }
 
     return null;
@@ -237,7 +246,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
       onBack: isNewPasswordStep
           ? () => setState(() {
                 _step = _ResetStep.requestCode;
-                _error = null;
                 _infoMessage = null;
                 _fieldErrors = {};
               })
@@ -245,13 +253,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_error != null) ...[
-            AuthErrorBanner(
-              message: _error!,
-              onDismiss: () => setState(() => _error = null),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
           if (_infoMessage != null) ...[
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),
@@ -308,7 +309,6 @@ class _ForgotPasswordPageState extends ConsumerState<ForgotPasswordPage> {
                             }
                             setState(() {
                               _step = _ResetStep.newPassword;
-                              _error = null;
                             });
                           },
                     child: const Text('Sudah punya kode? Atur kata sandi baru'),

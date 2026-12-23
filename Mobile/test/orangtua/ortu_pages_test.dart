@@ -6,6 +6,7 @@ import 'package:projek/orangtua/anak/anak_page.dart';
 import 'package:projek/orangtua/beranda/beranda_page.dart';
 import 'package:projek/orangtua/data/orangtua_repository.dart';
 import 'package:projek/orangtua/models/orangtua_models.dart';
+import 'package:projek/shared/models/tagihan_item.dart';
 import 'package:projek/orangtua/state/orangtua_providers.dart';
 import 'package:projek/shared/models/jadwal_item.dart';
 import 'package:projek/shared/models/nilai_semester_item.dart';
@@ -15,6 +16,46 @@ class _FakeOrtuRepository implements OrtuRepository {
   int jadwalCalls = 0;
   int nilaiCalls = 0;
   int absensiCalls = 0;
+  int tagihanCalls = 0;
+  int checkoutCalls = 0;
+  List<int> checkoutTerakhir = const [];
+
+  @override
+  Future<List<TagihanItem>> tagihan() async {
+    tagihanCalls++;
+
+    return [
+      TagihanItem(
+        id: 1,
+        siswaId: 100,
+        jenis: 'spp',
+        periode: '2026-11',
+        nominal: 450000,
+        jatuhTempo: DateTime(2026, 11, 10),
+        status: 'belum',
+        siswaNama: 'Andi Pratama',
+        siswaKelas: '10-A',
+      ),
+    ];
+  }
+
+  @override
+  Future<KonfigurasiPembayaran> konfigurasiPembayaran() async {
+    return const KonfigurasiPembayaran(enabled: true);
+  }
+
+  @override
+  Future<HasilCheckout> checkout(List<int> tagihanIds) async {
+    checkoutCalls++;
+    checkoutTerakhir = tagihanIds;
+
+    return HasilCheckout(
+      orderId: 'INV-TEST',
+      redirectUrl: 'https://app.sandbox.midtrans.com/snap/v2/vtweb/test',
+      grossAmount: 450000,
+      tagihanIds: tagihanIds,
+    );
+  }
 
   @override
   Future<ProfilOrtu> profil() async {
@@ -108,12 +149,15 @@ void main() {
   testWidgets('beranda orang tua menampilkan ringkasan dan bisa ganti anak',
       (tester) async {
     final repository = _FakeOrtuRepository();
+    var tabDibuka = -1;
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [ortuRepositoryProvider.overrideWithValue(repository)],
         child: MaterialApp(
-          home: Scaffold(body: BerandaOrtuPage(onOpenTab: (_) {})),
+          home: Scaffold(
+            body: BerandaOrtuPage(onOpenTab: (index) => tabDibuka = index),
+          ),
         ),
       ),
     );
@@ -123,11 +167,23 @@ void main() {
     expect(find.text('Andi Pratama'), findsWidgets);
     expect(find.text('Matematika'), findsWidgets);
     expect(repository.jadwalCalls, greaterThanOrEqualTo(1));
+    expect(find.text('Tagihan Sekolah'), findsOneWidget);
+    expect(find.text('Belum Dibayar'), findsOneWidget);
+    expect(find.text('Rp450.000'), findsOneWidget);
+
+    await tester.tap(find.text('Lihat Tagihan'));
+    await tester.pumpAndSettle();
+
+    expect(tabDibuka, 2);
 
     await tester.tap(find.text('Bunga Lestari'));
     await tester.pumpAndSettle();
 
     expect(repository.nilaiCalls, greaterThanOrEqualTo(2));
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+
     expect(find.text('Fisika'), findsOneWidget);
   });
 

@@ -201,6 +201,9 @@ async def _authorize_download(
             raise forbidden()
 
         if kategori == "bank-soal":
+            if siswa.kelas_id is None:
+                raise forbidden()
+
             kelas = await db.get(Kelas, siswa.kelas_id)
 
             if kelas is None or kelas.tingkat != 12:

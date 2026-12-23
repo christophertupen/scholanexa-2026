@@ -7,6 +7,7 @@ import '../../shared/absensi/absensi_item.dart';
 import '../../core/network/gql_client.dart';
 import '../data/orangtua_repository.dart';
 import '../models/orangtua_models.dart';
+import '../../shared/models/tagihan_item.dart';
 
 final ortuRepositoryProvider = Provider<OrtuRepository>((ref) {
   final api = ref.watch(apiClientProvider);
@@ -34,4 +35,16 @@ final nilaiAnakProvider = FutureProvider.autoDispose
 final absensiAnakProvider =
     FutureProvider.autoDispose.family<List<AbsensiItem>, int>((ref, siswaId) {
   return ref.watch(ortuRepositoryProvider).absensi(siswaId);
+});
+
+/// Seluruh tagihan anak yang tertaut ke akun orang tua.
+final tagihanOrtuProvider =
+    FutureProvider.autoDispose<List<TagihanItem>>((ref) {
+  return ref.watch(ortuRepositoryProvider).tagihan();
+});
+
+/// Status pembayaran online (tanpa kunci rahasia apa pun).
+final konfigurasiPembayaranProvider =
+    FutureProvider.autoDispose<KonfigurasiPembayaran>((ref) {
+  return ref.watch(ortuRepositoryProvider).konfigurasiPembayaran();
 });

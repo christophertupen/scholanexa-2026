@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../shared/widgets/unduh_lampiran_button.dart';
 import '../../core/files/pratinjau_pdf_page.dart';
@@ -82,7 +83,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(materiGuruProvider);
 
       if (mounted) {
-        _pesan('Materi diperbarui.');
+        _pesan('Materi diperbarui.', sukses: true);
       }
     }
   }
@@ -97,7 +98,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(pengumpulanTugasProvider(null));
 
       if (mounted) {
-        _pesan('Tugas diperbarui.');
+        _pesan('Tugas diperbarui.', sukses: true);
       }
     }
   }
@@ -113,7 +114,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(bankSoalGuruProvider);
 
       if (mounted) {
-        _pesan('Bank soal diperbarui.');
+        _pesan('Bank soal diperbarui.', sukses: true);
       }
     }
   }
@@ -147,7 +148,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(pengumpulanTugasProvider(null));
 
       if (mounted) {
-        _pesan('Tugas dihapus.');
+        _pesan('Tugas dihapus.', sukses: true);
       }
     } catch (_) {
       if (mounted) {
@@ -206,7 +207,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(materiGuruProvider);
 
       if (mounted) {
-        _pesan('Materi dihapus.');
+        _pesan('Materi dihapus.', sukses: true);
       }
     } catch (_) {
       if (mounted) {
@@ -245,7 +246,7 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
       ref.invalidate(bankSoalGuruProvider);
 
       if (mounted) {
-        _pesan('Bank soal dihapus.');
+        _pesan('Bank soal dihapus.', sukses: true);
       }
     } catch (_) {
       if (mounted) {
@@ -254,7 +255,12 @@ class _BelajarGuruPageState extends ConsumerState<BelajarGuruPage>
     }
   }
 
-  void _pesan(String teks) {
+  void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Operasi Gagal', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(teks)));

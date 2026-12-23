@@ -10,6 +10,17 @@ def now_local() -> datetime:
     return datetime.now(APP_TZ).replace(tzinfo=None)
 
 
+def to_local_naive(value: datetime | None) -> datetime | None:
+    """Normalkan datetime ber-timezone ke waktu lokal naive (Asia/Jakarta)."""
+    if value is None:
+        return None
+
+    if value.tzinfo is None:
+        return value
+
+    return value.astimezone(APP_TZ).replace(tzinfo=None)
+
+
 def iso_datetime(value: datetime | None) -> str | None:
     if value is None:
         return None

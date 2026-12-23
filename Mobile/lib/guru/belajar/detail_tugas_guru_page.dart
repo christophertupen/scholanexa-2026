@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../shared/widgets/unduh_lampiran_button.dart';
 import '../models/guru_models.dart';
@@ -58,17 +59,19 @@ class _DetailTugasGuruPageState extends ConsumerState<DetailTugasGuruPage> {
       }
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(error.message)));
+        showAppErrorDialog(
+          context,
+          title: 'Nilai Gagal Disimpan',
+          message: error.message,
+        );
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(content: Text('Nilai belum berhasil disimpan.')),
-          );
+        showAppErrorDialog(
+          context,
+          title: 'Nilai Gagal Disimpan',
+          message: 'Nilai belum berhasil disimpan.',
+        );
       }
     }
   }
@@ -144,12 +147,21 @@ class _DetailTugasGuruPageState extends ConsumerState<DetailTugasGuruPage> {
   }
 
   void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(
+        context,
+        title: 'Operasi Gagal',
+        message: teks,
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(teks),
-          backgroundColor: sukses ? AppColors.green : null,
+          backgroundColor: AppColors.green,
         ),
       );
   }

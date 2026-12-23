@@ -23,13 +23,44 @@ class Settings(BaseSettings):
     otp_secret: str | None = None
     upload_dir: str = "storage/uploads"
 
+    # OAuth client ID Google untuk memverifikasi ID token login Google.
+    # Beberapa ID dapat dipisahkan dengan koma (Android, iOS, web).
+    google_client_ids: str = ""
+
+    # Midtrans Snap. Kosongkan server key untuk menonaktifkan pembayaran online.
+    midtrans_server_key: str = ""
+    midtrans_client_key: str = ""
+    midtrans_is_production: bool = False
+    midtrans_finish_redirect_url: str = (
+        "https://scholanexa.test/pembayaran/selesai"
+    )
+
     # Origin Flutter web (dipisah koma). Default "*" untuk pengembangan lokal.
     cors_allow_origins: str = "*"
+
+    @property
+    def midtrans_enabled(self) -> bool:
+        return bool(self.midtrans_server_key)
+
+    @property
+    def midtrans_snap_base_url(self) -> str:
+        if self.midtrans_is_production:
+            return "https://app.midtrans.com"
+
+        return "https://app.sandbox.midtrans.com"
 
     @property
     def otp_signing_secret(self) -> str:
         """Rahasia HMAC untuk hash OTP; fallback ke JWT_SECRET."""
         return self.otp_secret or self.jwt_secret
+
+    @property
+    def google_client_id_list(self) -> list[str]:
+        return [
+            item.strip()
+            for item in self.google_client_ids.split(",")
+            if item.strip()
+        ]
 
 
 settings = Settings()

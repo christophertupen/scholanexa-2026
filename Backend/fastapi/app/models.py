@@ -132,7 +132,7 @@ class Siswa(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    kelas_id: Mapped[int] = mapped_column(ForeignKey("kelas.id"))
+    kelas_id: Mapped[int | None] = mapped_column(ForeignKey("kelas.id"))
     nis: Mapped[str] = mapped_column(String(20), unique=True)
     nama: Mapped[str] = mapped_column(String(255))
     alamat: Mapped[str | None] = mapped_column(Text)
@@ -142,7 +142,7 @@ class Siswa(Base):
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
 
-    kelas: Mapped["Kelas"] = relationship(lazy="raise")
+    kelas: Mapped["Kelas | None"] = relationship(lazy="raise")
 
 
 class OrangTua(Base):

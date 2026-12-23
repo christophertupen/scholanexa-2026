@@ -7,10 +7,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../shared/models/user_profile.dart';
 import '../state/providers.dart';
-import '../widgets/auth_error_banner.dart';
 import '../widgets/auth_scaffold.dart';
 import '../widgets/scholanexa_logo.dart';
 
@@ -28,7 +28,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   bool _loading = false;
   bool _googleLoading = false;
-  String? _error;
   Map<String, String> _fieldErrors = {};
 
   @override
@@ -42,7 +41,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       final message = ref.read(authControllerProvider).errorMessage;
 
       if (message != null) {
-        setState(() => _error = message);
+        _tampilkanError(message);
         ref.read(authControllerProvider.notifier).clearError();
       }
     });
@@ -55,19 +54,33 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
-  bool get _needsVerification =>
-      _error != null &&
-      _error!.toLowerCase().contains('verifikasi') &&
+  bool _perluVerifikasi(String message) =>
+      message.toLowerCase().contains('verifikasi') &&
       _emailController.text.trim().isNotEmpty;
 
+  void _tampilkanError(String message) {
+    if (!mounted) {
+      return;
+    }
+
+    final perluVerifikasi = _perluVerifikasi(message);
+
+    showAppErrorDialog(
+      context,
+      title: 'Gagal Masuk',
+      message: message,
+      actionLabel: perluVerifikasi ? 'Verifikasi email' : null,
+      onAction: perluVerifikasi ? _openOtpVerification : null,
+    );
+  }
+
   void _clearError(String field) {
-    if (!_fieldErrors.containsKey(field) && _error == null) {
+    if (!_fieldErrors.containsKey(field)) {
       return;
     }
 
     setState(() {
       _fieldErrors = Map.of(_fieldErrors)..remove(field);
-      _error = null;
     });
   }
 
@@ -82,7 +95,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
     setState(() {
       _loading = true;
-      _error = null;
       _fieldErrors = {};
     });
 
@@ -97,19 +109,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       }
 
       setState(() {
-        _error = error.message;
         _fieldErrors = error.fieldErrors.map(
           (key, value) => MapEntry(key, value.first),
         );
       });
+      _tampilkanError(error.message);
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Terjadi kesalahan tak terduga. Silakan coba lagi.';
-      });
+      _tampilkanError('Terjadi kesalahan tak terduga. Silakan coba lagi.');
     } finally {
       if (mounted) {
         setState(() => _loading = false);
@@ -148,7 +158,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
     setState(() {
       _googleLoading = true;
-      _error = null;
       _fieldErrors = {};
     });
 
@@ -169,7 +178,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         }
 
         if (!_needsGoogleRoleOrNis(error)) {
-          setState(() => _error = error.message);
+          _tampilkanError(error.message);
           return;
         }
 
@@ -203,15 +212,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         return;
       }
 
-      setState(() => _error = error.message);
+      _tampilkanError(error.message);
     } catch (_) {
       if (!mounted) {
         return;
       }
 
-      setState(() {
-        _error = 'Gagal masuk dengan Google. Silakan coba lagi.';
-      });
+      _tampilkanError('Gagal masuk dengan Google. Silakan coba lagi.');
     } finally {
       if (mounted) {
         setState(() => _googleLoading = false);
@@ -250,15 +257,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_error != null) ...[
-              AuthErrorBanner(
-                message: _error!,
-                actionLabel: _needsVerification ? 'Verifikasi email' : null,
-                onAction: _needsVerification ? _openOtpVerification : null,
-                onDismiss: () => setState(() => _error = null),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-            ],
             AppTextField(
               key: const Key('login-email'),
               label: 'Email',

@@ -11,6 +11,7 @@ import '../../core/widgets/status_badge.dart';
 import '../../shared/models/jadwal_item.dart';
 import '../../shared/models/nilai_semester_item.dart';
 import '../models/orangtua_models.dart';
+import '../../shared/models/tagihan_item.dart';
 import '../state/orangtua_providers.dart';
 import '../widgets/ortu_header.dart';
 
@@ -63,11 +64,13 @@ class BerandaOrtuPage extends ConsumerWidget {
               ref.invalidate(ortuProfilProvider);
               ref.invalidate(jadwalAnakProvider(anak.siswaId));
               ref.invalidate(nilaiAnakProvider(anak.siswaId));
+              ref.invalidate(tagihanOrtuProvider);
               await Future.wait([
                 _abaikanGagal(ref.read(ortuProfilProvider.future)),
                 _abaikanGagal(
                     ref.read(jadwalAnakProvider(anak.siswaId).future)),
                 _abaikanGagal(ref.read(nilaiAnakProvider(anak.siswaId).future)),
+                _abaikanGagal(ref.read(tagihanOrtuProvider.future)),
               ]);
             },
             child: ListView(
@@ -85,6 +88,11 @@ class BerandaOrtuPage extends ConsumerWidget {
                 ],
                 const SizedBox(height: AppSpacing.lg),
                 _RingkasanAnak(anak: anak),
+                const SizedBox(height: AppSpacing.lg),
+                _TagihanSekolah(
+                  siswaId: anak.siswaId,
+                  onOpen: () => onOpenTab(2),
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 _BagianJudul(
                   title: 'Jadwal Hari Ini',
@@ -313,6 +321,98 @@ class _RingkasanAnak extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _TagihanSekolah extends ConsumerWidget {
+  const _TagihanSekolah({required this.siswaId, required this.onOpen});
+
+  final int siswaId;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(tagihanOrtuProvider);
+    final belum = async.maybeWhen(
+      data: (rows) => rows
+          .where((item) => item.siswaId == siswaId && !item.lunas)
+          .toList(growable: false),
+      orElse: () => const <TagihanItem>[],
+    );
+    final total = belum.fold<int>(0, (jumlah, item) => jumlah + item.nominal);
+    final lunas = async.hasValue && belum.isEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.page),
+      child: AppCard(
+        onTap: onOpen,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Tagihan Sekolah',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      StatusBadge(
+                        label: lunas ? 'Lunas' : 'Belum Dibayar',
+                        tone: lunas ? StatusTone.success : StatusTone.warning,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    async.isLoading ? 'Memuat...' : AppFormatters.rupiah(total),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.ink,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.navy,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Lihat Tagihan',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.white,
+                    ),
+                  ),
+                  SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: AppColors.white,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

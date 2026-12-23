@@ -27,7 +27,11 @@ class SiswaResource extends Resource
         return $form
             ->schema([
                 Forms\Components\Select::make('user_id')->relationship('user', 'name')->searchable()->preload(),
-                Forms\Components\Select::make('kelas_id')->required()->relationship('kelas', 'nama_kelas')->searchable()->preload(),
+                Forms\Components\Select::make('kelas_id')
+                    ->relationship('kelas', 'nama_kelas')
+                    ->searchable()
+                    ->preload()
+                    ->helperText('Boleh dikosongkan; tentukan kelas siswa setelah data tersedia.'),
                 Forms\Components\TextInput::make('nis')->required()->maxLength(255),
                 Forms\Components\TextInput::make('nama')->required()->maxLength(255),
                 Forms\Components\Textarea::make('alamat')->columnSpanFull(),

@@ -51,3 +51,30 @@ class ProfilOrtu {
     );
   }
 }
+
+/// Konfigurasi pembayaran dari backend.
+///
+/// `clientKey` adalah kunci publik Midtrans (aman di sisi klien). Server key
+/// tidak pernah dikirim ke aplikasi; pembuatan transaksi selalu lewat backend.
+class KonfigurasiPembayaran {
+  const KonfigurasiPembayaran({
+    this.enabled = false,
+    this.clientKey = '',
+    this.isProduction = false,
+    this.finishRedirectUrl = '',
+  });
+
+  final bool enabled;
+  final String clientKey;
+  final bool isProduction;
+  final String finishRedirectUrl;
+
+  factory KonfigurasiPembayaran.fromJson(Map<String, dynamic> json) {
+    return KonfigurasiPembayaran(
+      enabled: json['enabled'] == true,
+      clientKey: jsonString(json['client_key']) ?? '',
+      isProduction: json['is_production'] == true,
+      finishRedirectUrl: jsonString(json['finish_redirect_url']) ?? '',
+    );
+  }
+}

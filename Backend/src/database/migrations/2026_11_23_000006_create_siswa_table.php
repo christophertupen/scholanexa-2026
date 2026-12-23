@@ -11,7 +11,7 @@ return new class extends Migration
         Schema::create('siswa', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->nullable()->unique()->constrained('users')->nullOnDelete();   // diisi saat siswa registrasi
-            $table->foreignId('kelas_id')->constrained('kelas');
+            $table->foreignId('kelas_id')->nullable()->constrained('kelas');
             $table->string('nis', 20)->unique();
             $table->string('nama');
             $table->text('alamat')->nullable();

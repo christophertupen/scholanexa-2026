@@ -71,6 +71,10 @@ class FakeAuthRepository implements AuthRepository {
   RegisterResult? registerResult;
   ApiException? registerError;
   int registerCalls = 0;
+  String? lastRegisterNis;
+  String? lastRegisterNomorTelepon;
+  String? lastRegisterAlamat;
+  UserRole? lastRegisterRole;
 
   AuthSession? verifySession;
   ApiException? verifyError;
@@ -166,8 +170,14 @@ class FakeAuthRepository implements AuthRepository {
     required String password,
     required String passwordConfirmation,
     required String nis,
+    required String nomorTelepon,
+    String? alamat,
   }) async {
     registerCalls++;
+    lastRegisterRole = role;
+    lastRegisterNis = nis;
+    lastRegisterNomorTelepon = nomorTelepon;
+    lastRegisterAlamat = alamat;
 
     if (registerError != null) {
       throw registerError!;

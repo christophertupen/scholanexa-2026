@@ -27,11 +27,27 @@ class TagihanResource extends Resource
         return $form
             ->schema([
                 Forms\Components\Select::make('siswa_id')->required()->relationship('siswa', 'nama')->searchable()->preload(),
-                Forms\Components\Select::make('jenis')->required()->options(['spp' => 'spp', 'buku' => 'buku', 'seragam' => 'seragam'])->native(false),
-                Forms\Components\TextInput::make('periode')->maxLength(255),
+                Forms\Components\Select::make('jenis')
+                    ->required()
+                    ->options(['spp' => 'spp', 'buku' => 'buku', 'seragam' => 'seragam'])
+                    ->default('spp')
+                    ->native(false),
+                Forms\Components\TextInput::make('periode')
+                    ->maxLength(7)
+                    ->regex('/^\d{4}-(0[1-9]|1[0-2])$/')
+                    ->default(fn (): string => now()->format('Y-m'))
+                    ->placeholder('YYYY-MM')
+                    ->helperText('Format YYYY-MM, contoh 2026-11 (maksimal 7 karakter).')
+                    ->validationMessages([
+                        'regex' => 'Periode harus berformat YYYY-MM, contoh 2026-11.',
+                    ]),
                 Forms\Components\TextInput::make('nominal')->required()->numeric(),
                 Forms\Components\DatePicker::make('jatuh_tempo')->required(),
-                Forms\Components\Select::make('status')->required()->options(['belum' => 'belum', 'lunas' => 'lunas'])->native(false),
+                Forms\Components\Select::make('status')
+                    ->required()
+                    ->options(['belum' => 'Belum Dibayar', 'lunas' => 'Lunas'])
+                    ->default('belum')
+                    ->native(false),
                 Forms\Components\DateTimePicker::make('paid_at'),
                 Forms\Components\Select::make('dioverride_oleh')->relationship('dioverrideOleh', 'name')->searchable()->preload(),
                 Forms\Components\DateTimePicker::make('override_at'),
@@ -49,7 +65,11 @@ class TagihanResource extends Resource
                 Tables\Columns\TextColumn::make('periode')->searchable()->sortable(),
                 Tables\Columns\TextColumn::make('nominal')->money('IDR')->sortable(),
                 Tables\Columns\TextColumn::make('jatuh_tempo')->date()->sortable(),
-                Tables\Columns\TextColumn::make('status')->badge()->sortable(),
+                Tables\Columns\TextColumn::make('status')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => $state === 'lunas' ? 'Lunas' : 'Belum Dibayar')
+                    ->color(fn (string $state): string => $state === 'lunas' ? 'success' : 'warning')
+                    ->sortable(),
             ])
             ->filters([
                 //

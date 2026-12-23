@@ -10,6 +10,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
+import '../widgets/app_error_dialog.dart';
 import '../../shared/widgets/unduh_lampiran_button.dart';
 
 typedef PembuatPratinjauPdf = Widget Function(
@@ -105,12 +106,17 @@ class _PratinjauPdfPageState extends ConsumerState<PratinjauPdfPage> {
   }
 
   void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Berkas Gagal Dibuka', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(teks),
-          backgroundColor: sukses ? AppColors.green : null,
+          backgroundColor: AppColors.green,
         ),
       );
   }

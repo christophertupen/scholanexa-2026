@@ -64,6 +64,7 @@ class StatusBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               height: 1.2,
+              leadingDistribution: TextLeadingDistribution.even,
               fontWeight: FontWeight.w600,
               color: foreground,
             ),

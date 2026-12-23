@@ -14,7 +14,7 @@ class GuruMataPelajaranSeeder extends Seeder
         $mapping = [
             '198001012005011001' => ['MAT-01', 'INF-01'],
             '198502022010012002' => ['BIN-01', 'BIG-01'],
-            '199003032015011003' => ['IPA-01', 'IPS-01'],
+            '199003032015011003' => ['PAI-01', 'SEJ-01'],
         ];
 
         foreach ($mapping as $nip => $codes) {

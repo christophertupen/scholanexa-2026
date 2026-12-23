@@ -150,7 +150,7 @@ Konteks: proyek Laravel ScholaNexa (Docker, Filament, Spatie/Shield). Semua peri
 
 ### Keputusan desain
 
-1. Alur registrasi: email + password → password di-hash dengan **Argon2id** → sistem membuat OTP 6 digit, menyimpan **hash-nya**, mengirim ke email → user punya **5 menit** dan **maksimal 3 percobaan**.
+1. Alur registrasi: email + password → password di-hash dengan **Argon2id** → sistem membuat OTP 4 digit, menyimpan **hash-nya**, mengirim ke email → user punya **5 menit** dan **maksimal 3 percobaan**.
 2. Tabel `email_otps` diisi **oleh sistem**, bukan manual. Semua kolomnya (`code_hash`, `expires_at`, `attempts`, `last_sent_at`, `consumed_at`) dibuat/diubah otomatis oleh `OtpService`. Tidak boleh ada form create/edit di Filament.
 
 ### Lingkup tugas
@@ -606,7 +606,7 @@ Guru dapat mengganti email akun dari tab **Akun**. Alur dua langkah: kirim kode 
 | Perubahan | Detail |
 |---|---|
 | `POST /api/auth/change-email/request` | Wajib login. Validasi format email, beda dengan email saat ini, dan belum dipakai akun lain. Mengirim OTP ke email baru dengan `purpose = ganti_email`. |
-| `POST /api/auth/change-email/verify` | Wajib login. Validasi 6 digit, kecocokan target email, masa berlaku 5 menit, maksimal 3 percobaan. Sukses → `users.email` diperbarui + `email_verified_at`. |
+| `POST /api/auth/change-email/verify` | Wajib login. Validasi 4 digit, kecocokan target email, masa berlaku 5 menit, maksimal 3 percobaan. Sukses → `users.email` diperbarui + `email_verified_at`. |
 | Infrastruktur OTP | Memakai HMAC yang sama dengan registrasi, TTL 300 detik, cooldown 60 detik, dan pengirim email yang sama (`konteks` diubah menjadi “perubahan email”). |
 | Rate limit | 5 permintaan/menit untuk request dan 10/menit untuk verify per IP. |
 | Aktivitas | `permintaan_ganti_email` dan `ganti_email` dicatat dengan email lama/baru. |
@@ -933,3 +933,532 @@ Folder `test/` mengikuti penamaan role yang sama (`test/auth`, `test/siswa`,
 | `flutter test` | **107 lulus** (dijalankan ulang setelah folder test dirapikan) |
 | `dart format` | Diterapkan pada `lib/` dan `test/` |
 | Perubahan logika/backend | Tidak ada |
+
+## 24. Iterasi 15 — Tagihan Orang Tua & Midtrans Snap (14 Desember 2026)
+
+### 24.1 Ringkasan
+
+Tab **Tagihan** milik Orang Tua diisi penuh sesuai mockup: daftar tagihan aktif
+multi-anak, pemilihan beberapa tagihan, total pembayaran, rincian biaya, dan
+riwayat transaksi. Pembayaran online memakai **Midtrans Snap** yang dibuka di
+WebView dalam aplikasi. Tab hanya memakai endpoint yang sudah ada ditambah dua
+endpoint pembayaran baru di backend.
+
+### 24.2 Backend
+
+| Endpoint | Peran |
+|---|---|
+| `GET /api/tagihan` | Sudah ada; membatasi ke anak tertaut aktif |
+| `POST /api/pembayaran` | Sudah ada; tetap dipakai admin/backoffice |
+| `POST /api/pembayaran/checkout` | **Baru** — buat satu transaksi Snap untuk 1–20 tagihan milik anak tertaut |
+| `POST /api/pembayaran/webhook` | **Baru** — verifikasi signature Midtrans lalu perbarui transaksi + tagihan |
+
+- `app/midtrans.py` (baru): `signature_key()`, `verifikasi_signature()`, dan
+  `buat_transaksi_snap()` (httpx, Basic auth, sandbox/production).
+- `app/config.py`: `midtrans_server_key`, `midtrans_client_key`,
+  `midtrans_is_production`, `midtrans_finish_redirect_url`, properti
+  `midtrans_enabled`/`midtrans_snap_base_url`.
+- Multi-tagihan disimpan sebagai **satu** `TransaksiPembayaran` dengan
+  `tagihan_id` tagihan pertama dan daftar `tagihan_ids` di kolom JSON
+  `midtrans_response`, jadi tidak perlu migrasi skema.
+- `serialize_transaksi` mengekspos `tagihan_ids` dan `snap_redirect_url`.
+- `requirements.txt` menambah `httpx==0.28.1`; `.env.example` dan
+  `docker-compose.yml` memuat variabel Midtrans.
+- Checkout menolak tagihan lunas (validasi) dan anak yang bukan tanggungan
+  (403); webhook dengan signature salah mengembalikan 403.
+- Tanpa `MIDTRANS_SERVER_KEY`, checkout mengembalikan **503** dengan pesan
+  "Pembayaran online belum dikonfigurasi. Hubungi admin sekolah."
+
+### 24.3 Mobile
+
+| Berkas | Isi |
+|---|---|
+| `lib/orangtua/models/tagihan_item.dart` | `TagihanItem`, `TransaksiPembayaranItem`, `HasilCheckout`, label periode/metode |
+| `lib/orangtua/data/orangtua_repository.dart` | `tagihan()` (semua halaman) dan `checkout()` |
+| `lib/orangtua/state/orangtua_providers.dart` | `tagihanOrtuProvider` |
+| `lib/orangtua/tagihan/tagihan_page.dart` | Sub-tab Tagihan Aktif/Riwayat, checkbox, total, rincian, lanjutkan pembayaran |
+| `lib/orangtua/tagihan/pembayaran_midtrans_page.dart` | `PembayaranLauncher` (abstraksi), WebView Snap, progress, tutup saat `/pembayaran/selesai` |
+| `lib/orangtua/beranda/beranda_page.dart` | Kartu **Tagihan Sekolah** (total belum dibayar + tombol ke tab Tagihan) |
+
+WebView diabstraksi lewat `pembayaranLauncherProvider` agar widget test tidak
+memuat plugin native. Tagihan yang sudah lunas, riwayat kosong, dan kegagalan
+jaringan masing-masing punya keadaan tampilan.
+
+### 24.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **112 lulus** (5 test baru di `test/orangtua/tagihan_test.dart`) |
+| `py_compile` modul backend | Lolos |
+| Test pytest backend | Belum dijalankan (environment tanpa PostgreSQL/Docker) |
+| `flutter build apk --release --split-per-abi` | Lolos — `armeabi-v7a` 18,6 MB, `arm64-v8a` 20,9 MB, `x86_64` 22,0 MB |
+
+### 24.5 Catatan Dependency
+
+Upgrade `intl` ke `^0.20.3` sempat dicoba karena `flutter_localizations` versi
+Flutter 3.50.3 menuntutnya, tetapi proyek memakai **Flutter 3.24.3** sesuai
+dokumentasi. Solusi akhir: `intl` tetap `^0.19.0`, `webview_flutter` dikunci
+`4.8.0`, dan seluruh pemeriksaan dijalankan dengan SDK 3.24.3.
+
+---
+
+## 25. Iterasi 16 — Autentikasi Google & Reset Kata Sandi (14 Desember 2026)
+
+### 25.1 Ringkasan
+
+Melengkapi tahap autentikasi dan OTP: login Google, lupa kata sandi, dan reset
+kata sandi kini punya endpoint backend yang sesuai kontrak mobile. UI dan
+repository mobile sudah tersedia sejak iterasi sebelumnya; perubahan utama ada
+di FastAPI agar ketiga alur benar-benar berfungsi.
+
+### 25.2 Backend
+
+| Endpoint | Perilaku |
+|---|---|
+| `POST /api/auth/google` | Verifikasi ID token Google, login akun lama, atau buat akun siswa/orang tua baru dengan NIS |
+| `POST /api/auth/forgot-password` | Kirim OTP `reset_password`; respons selalu generik agar akun tidak bisa ditebak |
+| `POST /api/auth/reset-password` | Validasi OTP + kata sandi baru, lalu mencabut seluruh sesi aktif |
+
+- `app/google_auth.py` (baru): verifikasi token lewat
+  `https://oauth2.googleapis.com/tokeninfo`, cek `aud` terhadap
+  `GOOGLE_CLIENT_IDS`, `email_verified`, lalu kembalikan `GoogleIdentity`.
+- `app/config.py`: `google_client_ids` (bisa beberapa ID dipisah koma) dan
+  properti `google_client_id_list`. Tanpa konfigurasi, endpoint Google
+  mengembalikan **503**.
+- `app/auth_register.py`:
+  - konstanta `OTP_PURPOSE_RESET = "reset_password"`;
+  - `_validate_new_password()`, `_revoke_sessions()`, `_create_google_user()`;
+  - OTP reset memakai TTL 300 detik, maksimal 3 percobaan, dan jeda kirim
+    60 detik seperti OTP registrasi/ganti email.
+- Login Google akun baru mewajibkan `role` (`siswa`/`orang_tua`) dan `nis`.
+  Akun lama langsung masuk tanpa `role`/`nis`.
+- Akun hasil registrasi OTP yang belum selesai dapat diaktifkan lewat Google
+  karena kepemilikan email sudah terbukti; akun yang dinonaktifkan admin tetap
+  ditolak **403**.
+- `docker-compose.yml` dan `fastapi/.env.example` menambah `GOOGLE_CLIENT_IDS`.
+
+### 25.3 Mobile
+
+- `lib/auth/pages/forgot_password_page.dart`: validasi kode diperketat menjadi
+  **4 digit angka** agar selaras dengan backend.
+- Alur Google dan lupa sandi yang sudah ada (`login_page.dart`,
+  `auth_repository.dart`, `auth_controller.dart`) kini terhubung ke endpoint
+  nyata tanpa perubahan kontrak.
+
+### 25.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `pytest` backend (Docker, PostgreSQL) | **59 lulus** (7 tes auth baru) |
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **113 lulus** (1 tes validasi kode reset baru) |
+| `docker compose ps` | `fastapi`/`db`/`mailpit` healthy |
+
+### 25.5 Konfigurasi Login Google
+
+Isi `GOOGLE_CLIENT_IDS` dengan OAuth Client ID (tipe Web) yang sama dengan
+`GOOGLE_SERVER_CLIENT_ID` saat menjalankan aplikasi:
+
+```bash
+flutter run --dart-define=API_BASE_URL=https://<ip-lan>:8443 \
+  --dart-define=GOOGLE_SERVER_CLIENT_ID=<client-id>.apps.googleusercontent.com
+```
+
+Tanpa nilai tersebut, tombol **Masuk dengan Google** menampilkan pesan bahwa
+login Google belum dikonfigurasi. Login email + OTP tetap berfungsi penuh.
+
+### 25.6 Sisa Pekerjaan Autentikasi
+
+- Uji login Google dan reset sandi langsung di HP fisik dengan akun Google nyata.
+- Daftarkan SHA-1/SHA-256 keystore rilis di Google Cloud Console sebelum rilis.
+
+---
+
+## 26. Iterasi 17 — Penyelesaian Modul Siswa (14 Desember 2026)
+
+### 26.1 Ringkasan
+
+Seluruh menu yang masih berupa placeholder di modul Siswa kini berfungsi.
+Tab **Akun** membuka Ganti Email, Bank Soal, Bantuan, dan Pengaturan Akun;
+kartu **Status SPP** di beranda menampilkan status tagihan bulan berjalan dan
+membuka daftar tagihan siswa. Pembayaran tetap dilakukan Orang Tua — siswa
+hanya melihat status.
+
+### 26.2 Backend
+
+| Perubahan | Keterangan |
+|---|---|
+| `app/api.py` | `TAGIHAN_READ_ROLES` menambah role `siswa` untuk `GET /api/tagihan` dan `GET /api/tagihan/{id}` |
+| Otorisasi | Siswa hanya menerima tagihan miliknya; `siswa_id` milik siswa lain dan detail tagihan orang lain ditolak **403** |
+| `tests/test_rest_mobile.py` | Tes baru `test_siswa_hanya_melihat_tagihannya_sendiri`; ekspektasi lama `/api/tagihan` untuk siswa diperbarui menjadi 200 (daftar kosong) |
+
+Endpoint lain tidak berubah. Role `siswa` tetap tidak boleh membuat atau
+mengubah tagihan/pembayaran.
+
+### 26.3 Mobile
+
+| Berkas | Perubahan |
+|---|---|
+| `lib/siswa/akun/akun_page.dart` | Ganti Email, Bank Soal, Bantuan, dan ikon Pengaturan membuka halaman nyata |
+| `lib/siswa/akun/bantuan_page.dart` | **Baru** — pusat bantuan dan pertanyaan umum |
+| `lib/siswa/akun/pengaturan_page.dart` | **Baru** — informasi akun, atur ulang kata sandi, dan info aplikasi |
+| `lib/siswa/tagihan/tagihan_page.dart` | **Baru** — daftar status tagihan siswa (ringkasan, status, jatuh tempo) |
+| `lib/siswa/data/tagihan_repository.dart` | **Baru** — membaca seluruh halaman `GET /api/tagihan` |
+| `lib/siswa/state/tagihan_providers.dart` | **Baru** — provider repository dan `tagihanSiswaProvider` |
+| `lib/siswa/beranda/beranda_page.dart` | Kartu Status SPP memuat status bulan berjalan dan membuka halaman tagihan |
+| `lib/shared/models/tagihan_item.dart` | Dipindah dari `orangtua/models/` agar dipakai bersama Orang Tua dan Siswa |
+| `test/siswa/tagihan_siswa_test.dart` | **Baru** — 3 widget test (daftar/status, semua lunas, kosong) |
+| `test/widget_test.dart` | Alur akun diperluas: membuka Bantuan dan Ganti Email |
+
+### 26.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `pytest` backend (Docker, PostgreSQL) | **60 lulus** |
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **116 lulus** |
+| `docker compose ps` | `fastapi`/`db`/`mailpit` healthy; `php`/`nginx` Up |
+
+### 26.5 Sisa Pekerjaan
+
+- UAT modul Siswa di HP fisik (beranda, jadwal, absensi, belajar, nilai, akun, SPP).
+- Uji login Google dan reset kata sandi dengan akun nyata.
+- Konfigurasi Midtrans sandbox dan uji webhook pembayaran Orang Tua.
+
+---
+
+## 27. Iterasi 18 — Penyelesaian Modul Guru (15 Desember 2026)
+
+### 27.1 Ringkasan
+
+Dua menu terakhir yang masih berupa placeholder di tab **Akun** guru kini
+membuka halaman nyata: **Bantuan** dan **Pengaturan Akun**. Seluruh fitur Guru
+laimnya (beranda, jadwal, absensi + rekap, belajar/materi/tugas/bank soal,
+nilai, daftar siswa, ganti email) sudah ada sejak iterasi 9–12, sehingga modul
+Guru dinyatakan selesai. Tidak ada perubahan backend karena kedua halaman hanya
+membaca data profil yang sudah tersedia (`GET /api/auth/me` + GraphQL profil).
+
+### 27.2 Mobile
+
+| Berkas | Perubahan |
+|---|---|
+| `lib/guru/akun/akun_page.dart` | Ikon Pengaturan dan baris Bantuan membuka halaman nyata; helper pesan "akan tersedia" dihapus |
+| `lib/guru/akun/bantuan_page.dart` | **Baru** — pusat bantuan guru, kanal bantuan sekolah, dan 5 pertanyaan umum (absensi, tugas, penilaian, materi/bank soal, kelas tidak muncul) |
+| `lib/guru/akun/pengaturan_page.dart` | **Baru** — informasi akun (nama, email, NIP, mata pelajaran), atur ulang kata sandi lewat OTP, dan info aplikasi |
+| `test/guru/akun_guru_test.dart` | **Baru** — 2 widget test: membuka Bantuan lalu kembali, dan membuka Pengaturan lalu menuju halaman lupa sandi |
+
+### 27.3 Batasan Operasional
+
+`Batasan.md` root mendapat bagian **8. Batasan Operasional — Docker &
+Lingkungan Pengembangan**: agent tidak boleh menyalakan/menjalankan ulang
+Docker tanpa perintah eksplisit user. Perintah baca-saja (`docker ps`,
+`docker compose ps`, `docker compose logs`) dan `exec` pada container yang sudah
+aktif tetap diperbolehkan.
+
+### 27.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **118 lulus** (+2 tes akun guru) |
+| Backend | Tidak diubah pada iterasi ini |
+
+### 27.5 Sisa Pekerjaan
+
+- UAT modul Guru di HP fisik (absensi, tugas, nilai, bank soal, akun).
+- Verifikasi rekap absensi dan status kelulusan dengan data produksi.
+
+---
+
+## 28. Iterasi 19 — Koneksi Aman Midtrans untuk Mobile Orang Tua (15 Desember 2026)
+
+### 28.1 Ringkasan
+
+Integrasi Midtrans dilengkapi agar frontend Orang Tua dapat membayar dengan
+aman begitu **server key** diisi admin. Kunci rahasia tidak pernah masuk ke
+aplikasi: mobile hanya meminta pembuatan transaksi ke backend, menerima
+`snap_redirect_url`, lalu membukanya di WebView. Halaman tagihan kini tahu
+apakah pembayaran online aktif dan menonaktifkan tombol bayar bila belum
+dikonfigurasi.
+
+### 28.2 Backend
+
+| Perubahan | Keterangan |
+|---|---|
+| `GET /api/pembayaran/config` | **Baru** — khusus `orang_tua`; mengembalikan `enabled`, `client_key` (publik), `is_production`, dan `finish_redirect_url`; **tidak pernah** mengembalikan server key |
+| `POST /api/pembayaran/checkout` | Transaksi `pending` dengan kumpulan tagihan yang sama dipakai ulang (tidak memanggil Midtrans lagi) untuk mencegah pembayaran ganda saat tombol ditekan dua kali |
+| `POST /api/pembayaran/webhook` | `gross_amount` notifikasi wajib sama dengan nominal transaksi; notifikasi `settlement` berulang tidak mengubah `paid_at` |
+| `.env.example` | Penjelasan server key rahasia vs client key publik, URL webhook, dan efek server key kosong |
+
+### 28.3 Mobile
+
+| Berkas | Perubahan |
+|---|---|
+| `orangtua/models/orangtua_models.dart` | **Baru** `KonfigurasiPembayaran` (enabled, clientKey, isProduction, finishRedirectUrl) |
+| `orangtua/data/orangtua_repository.dart` | Method `konfigurasiPembayaran()` memanggil endpoint config |
+| `orangtua/state/orangtua_providers.dart` | Provider `konfigurasiPembayaranProvider` |
+| `orangtua/tagihan/tagihan_page.dart` | Pemberitahuan + tombol nonaktif saat pembayaran belum aktif; pesan setelah pembayaran tidak lagi mengklaim "selesai" sebelum webhook; finish URL dan mode sandbox diteruskan ke WebView |
+| `orangtua/tagihan/pembayaran_midtrans_page.dart` | Deteksi halaman selesai memakai host+path persis; skema selain http(s) diblokir; keadaan galat + tombol coba lagi; label SANDBOX |
+| `test/orangtua/tagihan_test.dart` | 1 widget test (pembayaran nonaktif) + 2 tes helper keamanan URL/skema |
+
+### 28.4 Alur Pembayaran Aman
+
+1. Mobile memuat `GET /api/pembayaran/config` (tanpa kunci rahasia).
+2. Bila aktif, mobile memanggil `POST /api/pembayaran/checkout` dengan
+   `tagihan_ids` milik anak yang tertaut.
+3. Backend memvalidasi kepemilikan tagihan + status `belum`, lalu membuat
+   transaksi Snap memakai `MIDTRANS_SERVER_KEY`.
+4. Mobile membuka `snap_redirect_url` di WebView. Server key tidak pernah
+   dikirim; client key hanya kunci publik.
+5. Status akhir ditentukan webhook bertanda tangan SHA512, bukan oleh aplikasi.
+
+### 28.5 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **121 lulus** (+3 tes tagihan/pembayaran Orang Tua) |
+| Backend `py_compile` + AST | Lulus |
+| `pytest` backend di Docker | **Belum dijalankan** — CLI Docker tidak tersedia di WSL saat sesi ini |
+
+### 28.6 Sisa Pekerjaan Midtrans
+
+- Isi `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan `MIDTRANS_IS_PRODUCTION`
+  pada `Backend/.env`, lalu jalankan ulang layanan `fastapi` (perintah user).
+- Daftarkan URL webhook `https://<domain>/api/pembayaran/webhook` di dashboard
+  Midtrans dan uji pembayaran sandbox sampai tagihan berubah `lunas`.
+
+---
+
+## 29. Iterasi 20 — Penyelesaian Modul Orang Tua (15 Desember 2026)
+
+### 29.1 Ringkasan
+
+Tab **Akun** Orang Tua kini selesai dan diselaraskan dengan mockup
+`akun_orang_tua`: email di bawah nama, daftar **Anak Terhubung** (bisa dibuka
+ke detail anak), **Ganti Email** (OTP), **Bantuan**, dan **Keluar**.
+Pengaturan Akun dibuka dari ikon pensil pada avatar. Dengan ini seluruh layar
+Orang Tua sudah berfungsi; sisa hanya pengujian pembayaran nyata dan UAT.
+
+### 29.2 Mobile
+
+| Berkas | Perubahan |
+|---|---|
+| `orangtua/akun/akun_page.dart` | Email di bawah nama, bagian "ANAK TERHUBUNG" + jumlah terdaftar, kartu anak membuka `DetailAnakPage`, ikon pensil membuka Pengaturan, Ganti Email → `GantiEmailPage`, Bantuan → halaman nyata |
+| `orangtua/akun/bantuan_page.dart` | **Baru** — kanal bantuan sekolah dan 6 pertanyaan umum (pembayaran, metode, status tertunda, nilai/absensi, penautan anak, ganti email) |
+| `orangtua/akun/pengaturan_page.dart` | **Baru** — informasi akun, daftar anak tertaut, atur ulang kata sandi lewat OTP, dan info aplikasi |
+| `test/orangtua/akun_ortu_test.dart` | **Baru** — 3 widget test: Bantuan, Pengaturan + reset sandi, kartu anak + Ganti Email |
+
+Tidak ada perubahan backend pada iterasi ini.
+
+### 29.3 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **124 lulus** (+3 tes akun Orang Tua) |
+| `pytest` backend | Tidak dijalankan (tidak ada perubahan backend; CLI Docker belum tersedia) |
+
+### 29.4 Sisa Pekerjaan Orang Tua
+
+- UAT di HP fisik: beranda, pemilih anak, detail jadwal/nilai/absensi,
+  pembayaran, dan akun.
+- Uji pembayaran Midtrans sandbox setelah `MIDTRANS_SERVER_KEY` diisi.
+
+---
+
+## 30. Iterasi 21 — Penegakan Android 13+ (15 Desember 2026)
+
+### 30.1 Ringkasan
+
+Batasan perangkat di `Batasan.md` bagian 5 kini ditegakkan penuh: aplikasi
+hanya bisa dipasang dan dijalankan di **HP Android fisik dengan Android 13
+(API Level 33) ke atas**. Sebelumnya `minSdk` masih 23 dan runtime hanya
+memeriksa `isPhysicalDevice`.
+
+### 30.2 Perubahan
+
+| Berkas | Perubahan |
+|---|---|
+| `android/app/build.gradle` | `minSdk` **23 → 33**; komentar menjelaskan batasan Android 13 |
+| `lib/main.dart` | Memakai helper `perangkatDidukung`; menolak `sdkInt < 33` selain web/desktop/emulator |
+| `lib/core/utils/device_support.dart` | **Baru** — fungsi murni `perangkatDidukung(isWeb, platform, isPhysicalDevice, sdkInt)` + konstanta `androidMinSdk = 33` |
+| `lib/core/widgets/unsupported_device_page.dart` | Teks menjelaskan syarat Android 13 (API 33)+ |
+| `test/core/utils/device_support_test.dart` | **Baru** — 6 unit test: web, desktop/iOS, emulator, API 23–32, API 33, API 34+ |
+| `test/core/unsupported_device_page_test.dart` | **Baru** — widget test halaman penolakan pada layar 390x844 |
+
+Tidak ada perubahan backend.
+
+### 30.3 Alasan helper dipisah
+
+Pemeriksaan `device_info_plus` memerlukan plugin native sehingga tidak bisa
+dipanggil langsung di widget test. Aturan keputusan dipindah ke fungsi murni
+`perangkatDidukung`; `main.dart` hanya bertugas mengambil `isPhysicalDevice`
+dan `sdkInt` dari plugin. Dengan begitu aturan Android 13+ tetap dapat diuji
+tanpa emulator maupun plugin.
+
+### 30.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **131 lulus** (+7 tes perangkat) |
+| `gradle`/build APK | Belum dijalankan pada iterasi ini |
+| `pytest` backend | Tidak dijalankan (tidak ada perubahan backend) |
+
+### 30.5 Dampak ke kesiapan rilis
+
+Kepatuhan Android 13+ menaikkan kesiapan rilis dari ±40% menjadi **±50%**
+(rincian bobot ada di `progress.md`). Penahan utama berikutnya adalah release
+signing/`applicationId`, key produksi (Midtrans & Google OAuth), APK release
+yang belum dibangun, `pytest` ulang, dan UAT 3 role di HP fisik.
+
+---
+
+## 31. Iterasi 22 — Reset Data Dummy, 10 Mapel & IP Wi-Fi (15 Desember 2026)
+
+### 31.1 Ringkasan
+
+Database direset dari nol agar akun bisa dicoba dibuat ulang lewat aplikasi.
+IP Wi-Fi Windows dicek ulang (**192.168.1.6**) dan sudah sama dengan
+`AppConfig.lanHost`; port proxy `8443 → 443` aktif dan API LAN terjangkau.
+
+### 31.2 Perubahan
+
+| Area | Detail |
+|---|---|
+| Seeder baru | `DataAwalSeeder` (role, tahun ajaran, mapel, kelas, pengaturan website; dua siswa contoh awalnya ikut, lalu dihapus pada Iterasi 25) dan `AdminAwalSeeder` (`admin@scholanexa.test` / `password`, panel web) |
+| Mata pelajaran | `MataPelajaranSeeder` kini berisi 10 mapel: Bahasa Indonesia, Bahasa Inggris, Pendidikan Agama, Pendidikan Pancasila, Matematika, Sejarah, PJOK, Informatika, Seni Prakarya, Mulok |
+| Seeder demo | Kode `IPA-01`/`IPS-01` diganti `PAI-01`/`SEJ-01` agar `DatabaseSeeder` tetap konsisten bila dipakai lagi |
+| Test | `ScholaNexaSeederTest` menyesuaikan jumlah mapel menjadi 10 |
+| Data yang dihapus | Seluruh akun demo, guru, orang tua, jadwal, materi, tugas, pengumpulan, nilai, absensi, bank soal, tagihan, transaksi, biaya sekolah |
+| Data tersisa | Role/permission, 2 tahun ajaran, kelas `10-A`/`11-A`/`12-A`, 10 mapel, pengaturan website, 1 admin (dua siswa contoh `2026999001`/`2026999002` dihapus pada Iterasi 25) |
+
+Backup sebelum reset: `/tmp/scholanexa-backup-20261215-123630.sql`.
+
+### 31.3 Verifikasi
+
+| Item | Status |
+|---|---|
+| `pytest` FastAPI | **63 passed** |
+| Laravel test | **23 passed (169 assertions)** |
+| `flutter analyze` (3.24.3) | 0 issue |
+| `flutter test` | **131 passed** |
+| Smoke LAN | `/api/docs` 200, `/admin/login` 200, login admin di mobile 403, login demo lama 401 |
+
+### 31.4 Catatan
+
+- `flutter` di PATH adalah versi lain; tetap gunakan
+  `/root/flutter-sdks/flutter/bin/flutter` (3.24.3).
+- Docker Desktop dinyalakan atas persetujuan user; CLI `docker` masih dipanggil
+  lewat `docker.exe`.
+
+---
+
+## 32. Iterasi 23 — Rencana Blackbox/UAT (16 Desember 2026)
+
+### 32.1 Ringkasan
+
+Rencana pengujian blackbox dan UAT tiga role disimpan di
+`Docs/Blackbox_Testing_ScholaNexa.md`, disesuaikan dengan kondisi data setelah
+reset (akun dibuat ulang dari nol) dan 10 mata pelajaran.
+
+### 32.2 Cakupan
+
+- Prasyarat lingkungan (HP Android 13+ fisik, LAN `192.168.1.6:8443`, Mailpit,
+  Midtrans sandbox, Google OAuth opsional).
+- Penyiapan akun dari nol: admin → guru (panel) → registrasi siswa/orang tua
+  via aplikasi + OTP → jadwal/materi/tugas/tagihan.
+- 79 kasus: instalasi/perangkat, auth/OTP, Siswa, Guru, Orang Tua, Midtrans,
+  otorisasi keamanan, ketahanan/UX, build & rilis.
+- Urutan eksekusi dan exit criteria.
+- Catatan risiko TLS: build release tidak menerima sertifikat self-signed LAN;
+  UAT LAN memakai build debug atau perlu TLS valid.
+
+### 32.3 Verifikasi
+
+Tidak ada perubahan kode aplikasi/backend. Backend tidak dijalankan ulang pada
+iterasi ini (Docker Desktop dalam keadaan mati).
+
+---
+
+## 33. Iterasi 25 — Registrasi Mandiri Siswa/Ortu, Biodata & Google (17 Desember 2026)
+
+### 33.1 Ringkasan
+
+Registrasi mobile kini mengisi seluruh biodata dan langsung tercatat di
+database. Siswa boleh mendaftar dengan NIS baru (kelas diisi admin kemudian);
+orang tua hanya bisa mendaftar jika NIS anak sudah terdaftar. Dua siswa contoh
+dari reset sebelumnya dihapus.
+
+### 33.2 Perubahan Mobile
+
+| Area | Perubahan |
+|---|---|
+| Form registrasi | Siswa: Nama, NIS, **Alamat**, **Nomor Telepon**, Email, Kata Sandi, Konfirmasi. Orang tua: Nama, NIS Anak, **Nomor Telepon**, Email, Kata Sandi, Konfirmasi. Info "Kelas diisi admin" tampil untuk siswa |
+| Validasi & pengiriman | `Validators.address`/`phone`; `AuthRepository`/controller/fake meneruskan `alamat` + `nomor_telepon` ke `POST /api/auth/register` |
+| Login Google | `PluginGoogleAuthClient` memeriksa `GOOGLE_SERVER_CLIENT_ID` kosong dan menerjemahkan error plugin/OAuth ke `ApiException`; banner login menampilkan pesan |
+| Test | Test registrasi siswa/orang tua/NIS baru dan pesan error Google ditambahkan; total **135 test** lulus, `flutter analyze` 0 issue |
+
+### 33.3 Perubahan Backend Terkait
+
+- Registrasi siswa: NIS baru membuat `siswa` dengan `kelas_id = NULL`; `alamat`
+  dan `nomor_telepon` wajib; klaim ulang NIS/email belum terverifikasi
+  dibersihkan; NIS terverifikasi ditolak.
+- Registrasi orang tua: NIS anak wajib ada (`NIS anak belum terdaftar.`),
+  membuat `orang_tua` + relasi `linked_via = 'nis'`.
+- Login Google: siswa baru boleh NIS baru; orang tua wajib NIS anak terdaftar;
+  relasi `linked_via = 'google'`.
+- Skema: `siswa.kelas_id` nullable; constraint `linked_via` menerima `google`;
+  migrasi `2026_12_17_000001_...`; `SiswaTanpaAkunSeeder` dan data
+  `2026999001`/`2026999002` dihapus.
+
+### 33.4 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **135 passed** |
+| `python3 -m compileall -q app tests` | Sukses |
+| `pytest` / Laravel test | Belum dijalankan ulang (Docker tidak aktif) |
+| Migrasi DB live | Menunggu stack aktif |
+
+Catatan historis: nilai `131` pada bagian 30–31 dan `135` pada bagian 33
+adalah kondisi sebelum Iterasi 26; kondisi terkini **137** (lihat bagian 34).
+
+---
+
+## 34. Iterasi 26 — Pesan Login & Konfigurasi Google dari Backend (17 Desember 2026)
+
+### 34.1 Ringkasan
+
+Menindaklanjuti kendala login Google dan pesan akun belum terdaftar.
+
+### 34.2 Perubahan
+
+| Area | Perubahan |
+|---|---|
+| Pesan login | Email belum terdaftar menampilkan `Maaf, akun Anda tidak terdaftar.`; password salah tetap `Email atau password salah.` |
+| Google client | `PluginGoogleAuthClient` mengambil Web Client ID dari `GET /api/auth/google/config` bila `GOOGLE_SERVER_CLIENT_ID` kosong; tidak perlu build ulang saat ID backend berubah |
+| Diagnostik | Error `DEVELOPER_ERROR`/`ApiException: 10` diterjemahkan ke ketidakcocokan package/SHA-1 OAuth Android; konfigurasi server kosong menyebut `GOOGLE_CLIENT_IDS` |
+| Test | Test widget pesan email belum terdaftar dan test client config server kosong ditambahkan; total **137 test** lulus, `flutter analyze` 0 issue |
+
+### 34.3 Verifikasi
+
+| Item | Status |
+|---|---|
+| `flutter analyze` (Flutter 3.24.3) | 0 issue |
+| `flutter test` | **137 passed** |
+| `python3 -m compileall -q app tests` | Sukses |
+| `pytest` / Laravel test | Belum dijalankan ulang (Docker tidak aktif; 2 tes backend baru belum dieksekusi) |
+
+### 34.4 Konfigurasi Google yang diperlukan
+
+1. Buat OAuth Client ID **Web application** di Google Cloud Console, isi
+   `GOOGLE_CLIENT_IDS` di `Backend/.env`, lalu buat ulang container `fastapi`
+   (`docker compose up -d fastapi`).
+2. Buat OAuth Client ID **Android** dengan package `com.example.projek` dan
+   SHA-1 keystore yang digunakan build. `google-services.json` tidak wajib.
+3. Cek `curl -sk https://192.168.1.6:8443/api/auth/google/config` harus
+   mengembalikan `enabled: true` dan `server_client_id` berisi Web Client ID.

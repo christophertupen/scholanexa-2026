@@ -1,16 +1,19 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .activity import log_activity
+from .config import settings
 from .database import get_db
 from .errors import ApiError, forbidden, not_found, validation_error
+from .midtrans import buat_transaksi_snap, verifikasi_signature
 from .models import (
     Absensi,
     BankSoal,
@@ -39,6 +42,7 @@ from .schemas import (
     AbsensiBulkIn,
     AbsensiIn,
     BankSoalIn,
+    CheckoutPembayaranIn,
     LoginIn,
     MateriIn,
     NilaiSemesterIn,
@@ -72,7 +76,7 @@ from .serializers import (
     serialize_user,
 )
 from .uploads import simpan_upload
-from .utils import now_local
+from .utils import now_local, to_local_naive
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 
@@ -80,6 +84,9 @@ DbSession = Annotated[AsyncSession, Depends(get_db)]
 ACADEMIC_READ_ROLES = ("admin", "akademik", "guru", "siswa")
 ACADEMIC_WRITE_ROLES = ("admin", "akademik", "guru")
 FINANCE_READ_ROLES = ("admin", "akademik", "orang_tua")
+
+# Siswa hanya boleh membaca tagihannya sendiri; disaring di endpoint.
+TAGIHAN_READ_ROLES = (*FINANCE_READ_ROLES, "siswa")
 FINANCE_WRITE_ROLES = ("admin", "akademik")
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
@@ -264,6 +271,47 @@ def _kosongkan(stmt: Any, model: Any) -> Any:
     return stmt.where(model.id < 0)
 
 
+_NAMA_BULAN = (
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+)
+
+
+def _label_periode(periode: str | None) -> str | None:
+    """Ubah `2026-11` menjadi `November 2026`."""
+    if not periode:
+        return None
+
+    try:
+        tahun, bulan = periode.split("-", 1)
+        return f"{_NAMA_BULAN[int(bulan) - 1]} {tahun}"
+    except (ValueError, IndexError):
+        return periode
+
+
+def _label_tagihan(row: Tagihan) -> str:
+    """Nama tagihan yang enak dibaca, dipakai juga sebagai item Midtrans."""
+    jenis = {
+        "spp": "SPP",
+        "buku": "Buku Paket",
+        "seragam": "Seragam",
+    }.get(row.jenis, row.jenis.replace("_", " ").title())
+    periode = _label_periode(row.periode)
+
+    return f"{jenis} {periode}".strip() if periode else jenis
+
+
+
 # ---------------------------------------------------------------------------
 # Autentikasi
 # ---------------------------------------------------------------------------
@@ -285,7 +333,7 @@ async def login(payload: LoginIn, db: DbSession, request: Request) -> dict:
             request=request,
             properties={"email": payload.email, "alasan": "email_tidak_ditemukan"},
         )
-        raise ApiError(401, "Email atau password salah.")
+        raise ApiError(401, "Maaf, akun Anda tidak terdaftar.")
 
     if not verify_password(payload.password, user.password):
         await log_activity(
@@ -678,6 +726,8 @@ async def tugas_index(
 )
 async def tugas_store(payload: TugasIn, db: DbSession) -> dict:
     data = payload.model_dump(exclude_unset=True)
+    if data.get("deadline") is not None:
+        data["deadline"] = to_local_naive(data["deadline"])
     await _assert_exists(db, Guru, data.get("guru_id"), "guru_id")
     await _assert_exists(
         db, MataPelajaran, data.get("mata_pelajaran_id"), "mata_pelajaran_id"
@@ -718,6 +768,8 @@ async def tugas_show(tugas_id: int, db: DbSession, user: CurrentUser) -> dict:
 async def tugas_update(tugas_id: int, payload: TugasIn, db: DbSession) -> dict:
     row = await _fetch(db, Tugas, tugas_id, TUGAS_OPTIONS, "Tugas")
     data = payload.model_dump(exclude_unset=True)
+    if data.get("deadline") is not None:
+        data["deadline"] = to_local_naive(data["deadline"])
     await _assert_exists(db, Guru, data.get("guru_id"), "guru_id")
     await _assert_exists(
         db, MataPelajaran, data.get("mata_pelajaran_id"), "mata_pelajaran_id"
@@ -811,6 +863,10 @@ async def pengumpulan_store(
     payload: PengumpulanTugasIn, db: DbSession, user: CurrentUser
 ) -> dict:
     data = payload.model_dump(exclude_unset=True)
+    if data.get("waktu_kumpul") is not None:
+        data["waktu_kumpul"] = to_local_naive(data["waktu_kumpul"])
+    if data.get("dinilai_at") is not None:
+        data["dinilai_at"] = to_local_naive(data["dinilai_at"])
     await _assert_exists(db, Tugas, data.get("tugas_id"), "tugas_id")
     await _assert_exists(db, Siswa, data.get("siswa_id"), "siswa_id")
     await _assert_exists(db, User, data.get("dinilai_oleh"), "dinilai_oleh")
@@ -910,6 +966,10 @@ async def pengumpulan_update(
         "Pengumpulan tugas",
     )
     data = payload.model_dump(exclude_unset=True)
+    if data.get("waktu_kumpul") is not None:
+        data["waktu_kumpul"] = to_local_naive(data["waktu_kumpul"])
+    if data.get("dinilai_at") is not None:
+        data["dinilai_at"] = to_local_naive(data["dinilai_at"])
     await _assert_exists(db, Tugas, data.get("tugas_id"), "tugas_id")
     await _assert_exists(db, Siswa, data.get("siswa_id"), "siswa_id")
     await _assert_exists(db, User, data.get("dinilai_oleh"), "dinilai_oleh")
@@ -1058,6 +1118,10 @@ async def pengumpulan_upload(
 async def _pastikan_siswa_kelas_12(db: AsyncSession, user: User) -> None:
     """Bank soal hanya untuk siswa kelas 12 (persiapan SNBT)."""
     siswa = await _siswa_milik_user(db, user)
+
+    if siswa.kelas_id is None:
+        raise forbidden()
+
     kelas = await db.get(Kelas, siswa.kelas_id)
 
     if kelas is None or kelas.tingkat != 12:
@@ -1785,7 +1849,7 @@ async def absensi_destroy(
 
 
 @finance_router.get(
-    "/tagihan", dependencies=[Depends(require_roles(*FINANCE_READ_ROLES))]
+    "/tagihan", dependencies=[Depends(require_roles(*TAGIHAN_READ_ROLES))]
 )
 async def tagihan_index(
     request: Request,
@@ -1817,6 +1881,13 @@ async def tagihan_index(
             )
 
         stmt = stmt.where(Tagihan.siswa_id.in_(anak_ids))
+    elif user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if siswa_id is not None and siswa_id != siswa.id:
+            raise forbidden()
+
+        stmt = stmt.where(Tagihan.siswa_id == siswa.id)
     elif siswa_id is not None:
         stmt = stmt.where(Tagihan.siswa_id == siswa_id)
 
@@ -1848,6 +1919,10 @@ async def tagihan_store(payload: TagihanStoreIn, db: DbSession) -> dict:
         (selectinload(Siswa.kelas),),
         "Siswa",
     )
+
+    if siswa.kelas is None:
+        raise validation_error("siswa_id", "Siswa belum memiliki kelas.")
+
     tahun_ajaran = await db.scalar(
         select(TahunAjaran).where(TahunAjaran.is_active.is_(True))
     )
@@ -1900,7 +1975,7 @@ async def tagihan_store(payload: TagihanStoreIn, db: DbSession) -> dict:
 
 @finance_router.get(
     "/tagihan/{tagihan_id}",
-    dependencies=[Depends(require_roles(*FINANCE_READ_ROLES))],
+    dependencies=[Depends(require_roles(*TAGIHAN_READ_ROLES))],
 )
 async def tagihan_show(
     tagihan_id: int, db: DbSession, user: CurrentUser
@@ -1914,6 +1989,11 @@ async def tagihan_show(
         anak_ids = await _anak_tertaut(db, orang_tua.id)
 
         if row.siswa_id not in anak_ids:
+            raise forbidden()
+    elif user.role == "siswa":
+        siswa = await _siswa_milik_user(db, user)
+
+        if row.siswa_id != siswa.id:
             raise forbidden()
 
     return serialize_tagihan(
@@ -1976,6 +2056,10 @@ async def pembayaran_store(
     payload: PembayaranIn, db: DbSession, user: CurrentUser
 ) -> dict:
     data = payload.model_dump(exclude_unset=True)
+    if data.get("expired_at") is not None:
+        data["expired_at"] = to_local_naive(data["expired_at"])
+    if data.get("paid_at") is not None:
+        data["paid_at"] = to_local_naive(data["paid_at"])
     await _assert_exists(db, Tagihan, data.get("tagihan_id"), "tagihan_id")
 
     tagihan = await db.get(Tagihan, data["tagihan_id"])
@@ -2039,6 +2123,265 @@ async def pembayaran_store(
     )
 
     return serialize_transaksi(row, with_orang_tua=True, with_tagihan=True)
+
+
+async def _transaksi_pending_sama(
+    db: AsyncSession, orang_tua_id: int, tagihan_ids: list[int]
+) -> TransaksiPembayaran | None:
+    """Cari transaksi pending dengan tagihan yang sama.
+
+    Dipakai agar menekan tombol bayar dua kali tidak membuat dua transaksi
+    Midtrans (mencegah pembayaran ganda).
+    """
+    rows = (
+        (
+            await db.execute(
+                select(TransaksiPembayaran)
+                .options(*TRANSAKSI_OPTIONS)
+                .where(
+                    TransaksiPembayaran.orang_tua_id == orang_tua_id,
+                    TransaksiPembayaran.transaction_status == "pending",
+                )
+                .order_by(TransaksiPembayaran.id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    target = set(tagihan_ids)
+    sekarang = now_local()
+
+    for row in rows:
+        mentah = (
+            row.midtrans_response
+            if isinstance(row.midtrans_response, dict)
+            else {}
+        )
+
+        if not mentah.get("redirect_url"):
+            continue
+
+        ids = mentah.get("tagihan_ids")
+
+        if not isinstance(ids, list) or not ids:
+            ids = [row.tagihan_id]
+
+        if {int(item) for item in ids} != target:
+            continue
+
+        if row.expired_at is not None and row.expired_at <= sekarang:
+            continue
+
+        return row
+
+    return None
+
+
+@finance_router.get("/pembayaran/config")
+async def pembayaran_config(user: CurrentUser) -> dict:
+    """Konfigurasi pembayaran untuk frontend.
+
+    Hanya berisi data publik. **Server key tidak pernah dikirim ke aplikasi**;
+    `client_key` adalah kunci publik Midtrans yang aman dipakai di sisi klien.
+    """
+    if user.role != "orang_tua":
+        raise forbidden()
+
+    aktif = settings.midtrans_enabled
+
+    return {
+        "enabled": aktif,
+        "client_key": settings.midtrans_client_key if aktif else "",
+        "is_production": settings.midtrans_is_production,
+        "finish_redirect_url": settings.midtrans_finish_redirect_url,
+    }
+
+
+@finance_router.post("/pembayaran/checkout", status_code=201)
+async def pembayaran_checkout(
+    payload: CheckoutPembayaranIn,
+    db: DbSession,
+    user: CurrentUser,
+    response: Response,
+) -> dict:
+    """Buat satu transaksi Midtrans Snap untuk tagihan yang dipilih."""
+    if user.role != "orang_tua":
+        raise forbidden()
+
+    tagihan_ids = list(dict.fromkeys(payload.tagihan_ids))
+    rows = (
+        (
+            await db.execute(
+                select(Tagihan)
+                .options(
+                    selectinload(Tagihan.siswa).selectinload(Siswa.kelas),
+                )
+                .where(Tagihan.id.in_(tagihan_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if len(rows) != len(tagihan_ids):
+        raise not_found("Tagihan")
+
+    urutan = {tagihan_id: index for index, tagihan_id in enumerate(tagihan_ids)}
+    rows = sorted(rows, key=lambda row: urutan.get(row.id, 0))
+
+    orang_tua = await _orang_tua_milik_user(db, user)
+    anak_ids = set(await _anak_tertaut(db, orang_tua.id))
+
+    if any(row.siswa_id not in anak_ids for row in rows):
+        raise forbidden()
+
+    if any(row.status != "belum" for row in rows):
+        raise validation_error(
+            "tagihan_ids", "Tagihan yang sudah lunas tidak dapat dibayar."
+        )
+
+    total = sum(row.nominal for row in rows)
+
+    transaksi_lama = await _transaksi_pending_sama(
+        db, orang_tua.id, tagihan_ids
+    )
+
+    if transaksi_lama is not None:
+        response.status_code = 200
+
+        return serialize_transaksi(
+            transaksi_lama, with_orang_tua=True, with_tagihan=True
+        )
+
+    order_id = f"INV-{now_local().strftime('%Y%m%d')}-{uuid4().hex[:6].upper()}"
+    snap = await buat_transaksi_snap(
+        order_id=order_id,
+        gross_amount=total,
+        item_details=[
+            {
+                "id": str(row.id),
+                "price": row.nominal,
+                "quantity": 1,
+                "name": _label_tagihan(row)[:50],
+            }
+            for row in rows
+        ],
+        customer_details={
+            "first_name": user.name,
+            "email": user.email,
+        },
+    )
+
+    row = TransaksiPembayaran(
+        tagihan_id=rows[0].id,
+        orang_tua_id=orang_tua.id,
+        order_id=order_id,
+        snap_token=snap.get("token"),
+        gross_amount=total,
+        transaction_status="pending",
+        midtrans_response={
+            "tagihan_ids": [item.id for item in rows],
+            "redirect_url": snap.get("redirect_url"),
+        },
+        expired_at=now_local() + timedelta(hours=24),
+        created_at=now_local(),
+        updated_at=now_local(),
+    )
+    db.add(row)
+    await _commit(db)
+
+    row = await _fetch(
+        db, TransaksiPembayaran, row.id, TRANSAKSI_OPTIONS, "Transaksi pembayaran"
+    )
+
+    return serialize_transaksi(row, with_orang_tua=True, with_tagihan=True)
+
+
+@finance_router.post("/pembayaran/webhook")
+async def pembayaran_webhook(payload: dict[str, Any], db: DbSession) -> dict:
+    """Terima notifikasi Midtrans dan perbarui status transaksi + tagihan."""
+    if not verifikasi_signature(payload):
+        raise forbidden()
+
+    order_id = str(payload.get("order_id") or "")
+    row = await db.scalar(
+        select(TransaksiPembayaran)
+        .options(*TRANSAKSI_OPTIONS)
+        .where(TransaksiPembayaran.order_id == order_id)
+    )
+
+    if row is None:
+        raise not_found("Transaksi pembayaran")
+
+    try:
+        nominal_notifikasi = Decimal(str(payload.get("gross_amount") or ""))
+    except ArithmeticError as error:
+        raise forbidden() from error
+
+    if nominal_notifikasi != Decimal(row.gross_amount):
+        raise forbidden()
+
+    status = str(
+        payload.get("transaction_status") or row.transaction_status or "pending"
+    )
+    fraud_status = payload.get("fraud_status")
+    lunas = status in ("settlement", "capture") and fraud_status in (
+        None,
+        "",
+        "accept",
+    )
+    sekarang = now_local()
+
+    # Notifikasi settlement yang berulang tidak boleh mengubah tanggal bayar.
+    if (
+        lunas
+        and row.paid_at is not None
+        and row.transaction_status in ("settlement", "capture")
+    ):
+        return {"message": "OK"}
+
+    row.midtrans_transaction_id = (
+        payload.get("transaction_id") or row.midtrans_transaction_id
+    )
+    row.payment_type = payload.get("payment_type") or row.payment_type
+    row.transaction_status = status
+    row.fraud_status = fraud_status
+    row.updated_at = sekarang
+
+    mentah = (
+        dict(row.midtrans_response)
+        if isinstance(row.midtrans_response, dict)
+        else {}
+    )
+    mentah["notification"] = payload
+    row.midtrans_response = mentah
+
+    if lunas:
+        row.paid_at = sekarang
+        ids = mentah.get("tagihan_ids")
+
+        if not isinstance(ids, list) or not ids:
+            ids = [row.tagihan_id]
+
+        tagihan_rows = (
+            (
+                await db.execute(
+                    select(Tagihan).where(Tagihan.id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        for tagihan in tagihan_rows:
+            if tagihan.status != "lunas":
+                tagihan.status = "lunas"
+                tagihan.paid_at = sekarang
+                tagihan.updated_at = sekarang
+
+    await _commit(db)
+
+    return {"message": "OK"}
 
 
 # ---------------------------------------------------------------------------

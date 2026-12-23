@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../auth/pages/change_email_page.dart';
 import '../../auth/state/providers.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
@@ -8,9 +9,13 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/app_avatar.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../anak/detail_anak_page.dart';
+import '../models/orangtua_models.dart';
 import '../state/orangtua_providers.dart';
+import 'bantuan_page.dart';
+import 'pengaturan_page.dart';
 
-/// Tab akun orang tua: identitas, jumlah anak, dan keluar.
+/// Tab akun orang tua: identitas, anak tertaut, bantuan, dan keluar.
 class AkunOrtuPage extends ConsumerWidget {
   const AkunOrtuPage({super.key});
 
@@ -19,7 +24,8 @@ class AkunOrtuPage extends ConsumerWidget {
     final user = ref.watch(authControllerProvider).user;
     final profil = ref.watch(ortuProfilProvider).valueOrNull;
     final nama = profil?.nama ?? user?.displayName ?? 'Orang Tua';
-    final jumlahAnak = profil?.anak.length ?? 0;
+    final email = user?.email ?? '—';
+    final anak = profil?.anak ?? const <AnakOrtu>[];
 
     return SafeArea(
       bottom: false,
@@ -40,7 +46,36 @@ class AkunOrtuPage extends ConsumerWidget {
           Center(
             child: Column(
               children: [
-                AppAvatar(name: nama, size: 92, showOnlineDot: true),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AppAvatar(name: nama, size: 92),
+                    Positioned(
+                      right: -2,
+                      bottom: -2,
+                      child: IconButton(
+                        key: const Key('ortu-pengaturan'),
+                        tooltip: 'Pengaturan akun',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const PengaturanOrtuPage(),
+                          ),
+                        ),
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.coral,
+                          foregroundColor: AppColors.white,
+                          side: const BorderSide(
+                            color: AppColors.white,
+                            width: 2,
+                          ),
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
                   nama,
@@ -49,18 +84,28 @@ class AkunOrtuPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs + 2),
                 Text(
-                  jumlahAnak == 0
-                      ? 'Belum ada anak tertaut'
-                      : '$jumlahAnak anak tertaut',
+                  email,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
                       ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.xxl),
+          const SizedBox(height: AppSpacing.xl),
+          _JudulAnak(jumlah: anak.length),
+          const SizedBox(height: AppSpacing.sm),
+          if (anak.isEmpty)
+            const AppCard(
+              child: Text('Belum ada anak tertaut. Hubungi admin sekolah.'),
+            )
+          else
+            for (final item in anak) ...[
+              _KartuAnak(anak: item),
+              const SizedBox(height: AppSpacing.md),
+            ],
+          const SizedBox(height: AppSpacing.xs),
           AppCard(
             padding: EdgeInsets.zero,
             child: Column(
@@ -70,7 +115,11 @@ class AkunOrtuPage extends ConsumerWidget {
                   color: AppColors.coral,
                   colorSoft: AppColors.coralSoft,
                   label: 'Ganti Email',
-                  onTap: () => _pesan(context, 'Ganti email'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const GantiEmailPage(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1),
                 _AkunRow(
@@ -78,7 +127,11 @@ class AkunOrtuPage extends ConsumerWidget {
                   color: AppColors.amber,
                   colorSoft: AppColors.amberSoft,
                   label: 'Bantuan',
-                  onTap: () => _pesan(context, 'Bantuan'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const BantuanOrtuPage(),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -103,15 +156,99 @@ class AkunOrtuPage extends ConsumerWidget {
       ),
     );
   }
+}
 
-  void _pesan(BuildContext context, String fitur) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('$fitur akan tersedia pada tahap berikutnya.'),
+class _JudulAnak extends StatelessWidget {
+  const _JudulAnak({required this.jumlah});
+
+  final int jumlah;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'ANAK TERHUBUNG',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+              color: AppColors.textSecondary,
+            ),
+          ),
         ),
-      );
+        Text(
+          '$jumlah Terdaftar',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: AppColors.coral,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _KartuAnak extends StatelessWidget {
+  const _KartuAnak({required this.anak});
+
+  final AnakOrtu anak;
+
+  @override
+  Widget build(BuildContext context) {
+    final keterangan = [
+      if (anak.kelas != null && anak.kelas!.isNotEmpty) anak.kelas!,
+      if (anak.nis.isNotEmpty) 'NIS ${anak.nis}',
+    ].join(' • ');
+
+    return AppCard(
+      key: Key('ortu-anak-${anak.siswaId}'),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DetailAnakPage(anak: anak),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      child: Row(
+        children: [
+          AppAvatar(name: anak.nama, size: 44),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  anak.nama,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
+                ),
+                if (keterangan.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    keterangan,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: AppColors.textTertiary,
+          ),
+        ],
+      ),
+    );
   }
 }
 

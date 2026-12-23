@@ -11,6 +11,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../shared/widgets/unduh_lampiran_button.dart';
 import '../models/tugas_item.dart';
@@ -159,12 +160,17 @@ class _TugasDetailPageState extends ConsumerState<TugasDetailPage> {
   }
 
   void _pesan(String teks, {bool sukses = false}) {
+    if (!sukses) {
+      showAppErrorDialog(context, title: 'Pengumpulan Gagal', message: teks);
+      return;
+    }
+
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(teks),
-          backgroundColor: sukses ? AppColors.green : null,
+          backgroundColor: AppColors.green,
         ),
       );
   }

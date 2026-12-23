@@ -24,16 +24,24 @@ abstract final class AppConfig {
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);
 
+  /// IP LAN laptop yang menjalankan backend (WSL) untuk HP fisik Android.
+  ///
+  /// Windows meneruskan port `8443` ke nginx WSL port `443` lewat port proxy.
+  /// Ganti lewat `--dart-define=API_BASE_URL=...` bila IP LAN berubah.
+  static const String lanHost = '192.168.1.3';
+  static const int lanPort = 8443;
+
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
-  /// Android emulator memakai `10.0.2.2`; platform lain memakai `localhost`.
+  /// Android memakai IP LAN agar hanya HP fisik yang bisa terhubung;
+  /// platform lain memakai `localhost` (namun diblokir di `main.dart`).
   static String get defaultBaseUrl {
     if (kIsWeb) {
       return 'https://localhost';
     }
 
     return switch (defaultTargetPlatform) {
-      TargetPlatform.android => 'https://10.0.2.2',
+      TargetPlatform.android => 'https://$lanHost:$lanPort',
       _ => 'https://localhost',
     };
   }
@@ -41,8 +49,8 @@ abstract final class AppConfig {
   static String get apiBaseUrl =>
       _envBaseUrl.isNotEmpty ? _envBaseUrl : defaultBaseUrl;
 
-  /// Hanya aktif di debug dan hanya untuk host lokal (sertifikat dev
-  /// nginx bersifat self-signed).
+  /// Hanya aktif di debug dan hanya untuk host pengembangan
+  /// (`localhost`, `127.0.0.1`, `10.0.2.2`, dan IP LAN laptop).
   static bool get allowInsecureLocalhost {
     if (!kDebugMode) {
       return false;
@@ -50,6 +58,9 @@ abstract final class AppConfig {
 
     final host = Uri.tryParse(apiBaseUrl)?.host ?? '';
 
-    return host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2';
+    return host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '10.0.2.2' ||
+        host == lanHost;
   }
 }

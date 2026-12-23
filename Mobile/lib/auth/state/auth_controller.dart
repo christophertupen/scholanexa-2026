@@ -111,6 +111,8 @@ class AuthController extends StateNotifier<AuthState> {
     required String password,
     required String passwordConfirmation,
     required String nis,
+    required String nomorTelepon,
+    String? alamat,
   }) {
     clearError();
 
@@ -121,6 +123,8 @@ class AuthController extends StateNotifier<AuthState> {
       password: password,
       passwordConfirmation: passwordConfirmation,
       nis: nis,
+      nomorTelepon: nomorTelepon,
+      alamat: alamat,
     );
   }
 

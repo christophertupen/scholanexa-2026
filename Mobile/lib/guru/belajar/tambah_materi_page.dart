@@ -8,6 +8,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/app_error_dialog.dart';
 import '../models/guru_models.dart';
 import '../state/guru_providers.dart';
 
@@ -181,9 +182,7 @@ class _TambahMateriPageState extends ConsumerState<TambahMateriPage> {
   }
 
   void _pesan(String teks) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(teks)));
+    showAppErrorDialog(context, message: teks);
   }
 
   @override

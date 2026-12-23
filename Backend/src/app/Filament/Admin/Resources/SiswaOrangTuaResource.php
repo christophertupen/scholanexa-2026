@@ -31,7 +31,7 @@ class SiswaOrangTuaResource extends Resource
                 Forms\Components\Select::make('status')->required()->options(['pending' => 'pending', 'active' => 'active'])->native(false),
                 Forms\Components\DateTimePicker::make('verified_at'),
                 Forms\Components\Select::make('verified_by')->relationship('verifiedBy', 'name')->searchable()->preload(),
-                Forms\Components\Select::make('linked_via')->required()->options(['nis' => 'nis', 'manual' => 'manual'])->native(false),
+                Forms\Components\Select::make('linked_via')->required()->options(['nis' => 'nis', 'manual' => 'manual', 'google' => 'google'])->native(false),
             ])
             ->columns(2);
     }

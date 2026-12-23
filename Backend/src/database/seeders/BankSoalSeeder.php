@@ -15,7 +15,7 @@ class BankSoalSeeder extends Seeder
             ['nip' => '198001012005011001', 'mapel' => 'MAT-01', 'judul' => 'UTS Matematika Ganjil', 'deskripsi' => 'Kumpulan soal UTS Matematika semester ganjil.'],
             ['nip' => '198001012005011001', 'mapel' => 'INF-01', 'judul' => 'UTS Informatika Ganjil', 'deskripsi' => 'Soal UTS Informatika semester ganjil.'],
             ['nip' => '198502022010012002', 'mapel' => 'BIN-01', 'judul' => 'UTS Bahasa Indonesia Ganjil', 'deskripsi' => 'Soal UTS Bahasa Indonesia semester ganjil.'],
-            ['nip' => '199003032015011003', 'mapel' => 'IPA-01', 'judul' => 'UTS IPA Ganjil', 'deskripsi' => 'Soal UTS IPA semester ganjil.'],
+            ['nip' => '199003032015011003', 'mapel' => 'PAI-01', 'judul' => 'UTS Pendidikan Agama Ganjil', 'deskripsi' => 'Soal UTS Pendidikan Agama semester ganjil.'],
         ];
 
         foreach ($bankSoal as $item) {

@@ -53,6 +53,7 @@ class AuthErrorBanner extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 13,
                     height: 1.4,
+                    leadingDistribution: TextLeadingDistribution.even,
                     fontWeight: FontWeight.w500,
                     color: AppColors.red,
                   ),

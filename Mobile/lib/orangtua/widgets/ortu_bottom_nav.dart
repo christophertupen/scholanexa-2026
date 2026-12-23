@@ -85,6 +85,7 @@ class _NavItem extends StatelessWidget {
             style: TextStyle(
               fontSize: 11,
               height: 1.2,
+              leadingDistribution: TextLeadingDistribution.even,
               fontWeight: active ? FontWeight.w700 : FontWeight.w500,
               color: color,
             ),
